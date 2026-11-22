@@ -1,144 +1,167 @@
 # CaroAI
 
-**CaroAI** là dự án game cờ Caro viết bằng **Java 21**, hỗ trợ chơi với máy hoặc hai người trên cùng thiết bị. Dự án có hai giao diện: ứng dụng **desktop sử dụng Swing** và phiên bản **web chạy trên trình duyệt**, cùng tái sử dụng engine xử lý luật chơi và AI.
+[![CI](https://github.com/NgBaoToan/caro/actions/workflows/ci.yml/badge.svg)](https://github.com/NgBaoToan/caro/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-orange?logo=openjdk)
+![Tests](https://img.shields.io/badge/tests-101%20Java%20%2B%2016%20JS-brightgreen)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Dự án tập trung vào xây dựng AI tìm kiếm nước đi, tách biệt phần xử lý với giao diện và kiểm thử tính đúng đắn của các tình huống trong ván cờ.
+**English** · [Tiếng Việt](README.vi.md)
 
-## 1. Giới thiệu dự án
+**CaroAI** is a Caro (Gomoku) game written in **Java 21** with a search-based AI opponent. It ships two front ends — a **Swing desktop app** and a **browser version** — that share the same rules engine and AI.
 
-- **Bàn cờ:** 50 × 50 ô, có thể di chuyển vùng nhìn để chơi trên toàn bàn.
-- **Chế độ chơi:** đấu với AI hoặc hai người luân phiên trên cùng thiết bị.
-- **Độ khó:** Easy, Medium và Hard.
-- **Luật hiện tại:** X đi trước; bên có từ năm quân liên tiếp theo hàng ngang, dọc hoặc đường chéo sẽ thắng, kể cả khi hai đầu bị chặn.
-- **Nền tảng:** desktop có cài Java và trình duyệt kết nối tới máy chủ web của game.
+The focus of the project is the AI: Minimax with alpha-beta pruning and iterative deepening, Zobrist hashing and a transposition table, all kept separate from the UI and covered by tests.
 
-Hai người cùng thiết bị là chế độ chơi luân phiên trên một bàn cờ; phiên bản hiện tại chưa hỗ trợ phòng đấu giữa hai thiết bị qua mạng.
+<p align="center">
+  <img src="docs/images/gameplay.gif" alt="Playing CaroAI in the browser: the player follows hints and wins against the AI" width="720">
+</p>
 
-### Chạy dự án để trải nghiệm
+<p align="center">
+  <img src="docs/images/web-dark.png" alt="Web version, dark theme, mid-game with the advantage bar" width="49%">
+  <img src="docs/images/web-light-win.png" alt="Web version, light theme, winning line highlighted" width="49%">
+</p>
 
-Cần **JDK 21** và **Maven** để build. Desktop cần môi trường đồ họa; người chơi bản web chỉ cần trình duyệt khi đã có máy chủ chạy game.
+## Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [The AI](#the-ai)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Roadmap](#roadmap)
+- [License](#license)
+
+## Features
+
+- **50 × 50 board** with a movable view (drag, WASD, or arrow keys).
+- **Play vs. AI** at three levels (Easy, Medium, Hard) or **two players on one device**.
+- **Rules:** X moves first; five or more in a row (horizontal, vertical, or diagonal) wins, even if both ends are blocked.
+- Undo, move hints, and an **advantage bar** that estimates which side is ahead.
+- Light/dark themes, four piece styles, and a sound toggle.
+- Web version only: zoom, **save/load games as JSON**, and **autosave** that restores the game after a page reload.
+
+| Feature | Desktop | Web |
+|---|:---:|:---:|
+| Play vs. AI (3 levels) | ✅ | ✅ |
+| Two players on one device | ✅ | ✅ |
+| Undo, hint, new game | ✅ | ✅ |
+| Move the board view | ✅ | ✅ |
+| Zoom in/out | ❌ | ✅ |
+| Light/dark theme, 4 piece styles | ✅ | ✅ |
+| Sound on/off | ✅ | ✅ |
+| X/O advantage bar | ✅ | ✅ |
+| Save/load game as JSON | ❌ | ✅ |
+| Autosave and restore on reload | ❌ | ✅ |
+
+The hint only highlights a suggested cell; it never plays for you. The advantage bar reflects a position evaluation, not a calibrated win probability.
+
+## Quick start
+
+Requirements: **JDK 21** and **Maven** (Node.js 18+ only if you want to run the JavaScript tests).
 
 ```sh
+# Build and run all tests
 mvn verify
-```
 
-Chạy desktop:
-
-```sh
+# Desktop app (needs a graphical environment)
 java -jar target/caroai.jar
+
+# Web version → open http://127.0.0.1:8088
+java -Djava.awt.headless=true -cp target/caroai.jar caroai.web.WebServer
 ```
 
-Chạy web:
+On Windows, `./run-web.ps1` builds the project and starts the web server.
+
+With Docker instead of a local JDK:
 
 ```sh
-java "-Djava.awt.headless=true" -cp target/caroai.jar caroai.web.WebServer
+docker build -t caroai .
+docker run --rm -p 8088:8088 caroai
 ```
 
-Mở [http://127.0.0.1:8088](http://127.0.0.1:8088). Đây là địa chỉ local trên máy đang chạy máy chủ. Trên Windows có thể dùng `./run-web.ps1` để tự build và mở server.
-
-Chạy kiểm thử JavaScript bằng Node.js:
+JavaScript tests:
 
 ```sh
 node --test src/test/web/*.test.cjs
 ```
 
-Hướng dẫn triển khai web: [Render / Docker](docs/WEB_DEPLOY.md).
+## Architecture
 
-Phát hành bản tải xuống kèm link chơi trực tuyến: [quy trình GitHub Release](docs/RELEASE.md).
+```
+src/main/java/caroai/
+├── Board, Move, Coord, Player, MoveHistory   # game state and rules
+├── GameEngine                                # turns, win detection, undo
+├── AI, SearchState, TranspositionTable       # search
+├── Evaluator, Pattern, PositionEvaluation    # position scoring
+├── GameFrame, BoardPanel, MenuPanel, ...     # Swing desktop UI
+└── web/WebServer, web/WebGame                # JDK HTTP server + JSON API
+src/main/resources/web/                       # HTML, CSS, Canvas front end
+```
 
-## 2. Công nghệ sử dụng
-
-| Thành phần | Công nghệ | Vai trò |
+| Layer | Technology | Role |
 |---|---|---|
-| Ngôn ngữ chính | Java 21 | Xây dựng engine, AI, giao diện desktop và backend web |
-| Giao diện desktop | Swing, Graphics2D | Vẽ bàn cờ, quân cờ, hiệu ứng và các thành phần điều khiển |
-| Giao diện web | HTML, CSS, JavaScript, Canvas | Hiển thị bàn cờ và xử lý thao tác chuột, bàn phím, cảm ứng |
-| Backend web | HTTP server của JDK | Phục vụ giao diện, kiểm tra lịch sử ván và xử lý yêu cầu nước đi/gợi ý |
-| AI | Minimax, alpha-beta, iterative deepening | Tìm nước đi theo độ sâu và ngân sách thời gian |
-| Tối ưu tìm kiếm | Zobrist hash, transposition table, cache đánh giá | Nhận diện và tái sử dụng thông tin thế cờ trong quá trình tìm kiếm |
-| Lưu ván trên web | JSON, localStorage | Xuất/mở tệp ván cờ và tự lưu để khôi phục sau khi tải lại trang |
-| Build và đóng gói | Maven | Biên dịch, chạy kiểm thử và tạo tệp JAR |
-| Kiểm thử | JUnit 5, AssertJ, Node.js test runner, JaCoCo | Kiểm thử Java/JavaScript và tạo báo cáo độ bao phủ |
-| Cấu hình triển khai | Dockerfile, Render Blueprint | Chuẩn bị môi trường build và chạy phiên bản web |
+| Language | Java 21 | Engine, AI, desktop UI, and web backend |
+| Desktop UI | Swing, Graphics2D | Board rendering, effects, and controls |
+| Web UI | HTML, CSS, JavaScript, Canvas | Board rendering; mouse, keyboard, and touch input |
+| Web backend | JDK `HttpServer` | Serves the UI, replays move history, answers move/hint requests |
+| AI | Minimax, alpha-beta, iterative deepening | Move search within a depth and time budget |
+| Search speed-ups | Zobrist hashing, transposition table, evaluation cache | Reuse work across transpositions |
+| Persistence (web) | JSON, `localStorage` | Export/import games and autosave |
+| Build | Maven | Compile, test, package the JAR |
+| Testing | JUnit 5, AssertJ, Node.js test runner, JaCoCo | Java/JS tests and coverage |
+| Deployment | Dockerfile, Render Blueprint | Container build and hosting config |
 
-Engine và AI được tách khỏi giao diện. Desktop gọi trực tiếp phần xử lý Java; trình duyệt gửi cấu hình và lịch sử nước đi tới HTTP server. Máy chủ kiểm tra lại lịch sử và tính trạng thái ván, thay vì tin trực tiếp kết quả thắng/thua từ trình duyệt.
+The engine and AI do not depend on any UI. The desktop app calls them directly. The browser sends its settings and the move history to the server, which **replays and validates the whole history** before computing the game state, so the server never trusts a win/loss result reported by the client.
 
-## 3. Các phần đã thực hiện
+## The AI
 
-### Engine và luật chơi
+1. **Tactical checks first:** play an immediate win, or block the opponent's immediate win, before any deep search.
+2. **Minimax with alpha-beta pruning** and **iterative deepening**: search deeper one ply at a time and keep the best move from the last completed depth when the time budget runs out.
+3. **Zobrist hashing + transposition table** and an evaluation cache to avoid re-searching positions reached by different move orders.
+4. **Cancellable search:** undoing a move, starting a new game, or leaving the game stops the search immediately.
 
-- Xử lý đặt quân, đổi lượt, kiểm tra ô hợp lệ và xác định chuỗi thắng.
-- Quản lý lịch sử nước đi, hoàn tác và bắt đầu ván mới.
-- Dùng chung phần xử lý chính cho desktop và web.
-
-### AI và tối ưu tìm kiếm
-
-- Kiểm tra nước thắng ngay và nước cần chặn trước khi tìm kiếm sâu.
-- Kết hợp Minimax, cắt tỉa alpha-beta và tìm kiếm sâu dần.
-- Giữ kết quả của độ sâu đã hoàn tất khi hết ngân sách tìm kiếm.
-- Sử dụng Zobrist hash, bảng lưu thế cờ và cache để giảm việc tính lại.
-- Hỗ trợ hủy tìm kiếm khi hoàn tác, đổi ván hoặc rời ván.
-
-Cấu hình hiện tại:
-
-| Độ khó | Độ sâu tìm kiếm thường tối đa | Ngân sách tìm kiếm |
+| Level | Typical max depth | Time budget |
 |---|---:|---:|
 | Easy | 2 ply | 250 ms |
 | Medium | 4 ply | 700 ms |
 | Hard | 7 ply | 850 ms |
 
-Độ sâu thực tế phụ thuộc thế cờ và thời gian còn lại; phần tìm kiếm đe dọa có thể mở rộng thêm. Ngân sách tìm kiếm không phải cam kết độ trễ của toàn bộ yêu cầu HTTP. Xem [báo cáo benchmark và cách chạy lại](bench/REPORT.md).
+The actual depth depends on the position and the time left; threat search can extend it. The budget covers the search only, not the whole HTTP round trip. See the [benchmark report](bench/REPORT.md) (Vietnamese) for measurements and how to reproduce them.
 
-### Giao diện và trải nghiệm chơi
+## Testing
 
-| Chức năng | Desktop | Web |
-|---|:---:|:---:|
-| Đấu AI ba độ khó | Có | Có |
-| Hai người cùng thiết bị | Có | Có |
-| Hoàn tác, gợi ý nước đi, ván mới | Có | Có |
-| Di chuyển vùng nhìn bàn cờ | Có | Có |
-| Phóng to/thu nhỏ bàn cờ | — | Có |
-| Giao diện sáng/tối, bốn kiểu quân | Có | Có |
-| Bật/tắt âm thanh | Có | Có |
-| Thanh đánh giá lợi thế X/O | Có | Có |
-| Lưu/mở ván bằng tệp JSON | — | Có |
-| Tự lưu và khôi phục khi tải lại trang | — | Có |
+Results from the test run on **17 November 2026**:
 
-Gợi ý chỉ đánh dấu ô nên đi, không tự đặt quân. Thanh lợi thế phản ánh đánh giá thế cờ, không phải xác suất thắng đã được hiệu chỉnh.
+- **101 Java tests** and **16 JavaScript tests** passing.
+- Desktop play-through with `java.awt.Robot`: **24 checks**, including undo during the win animation.
+- Chrome browser tests: **31 flows** — playing, JSON save/load, autosave, offline handling, and emulated touch.
+- Live HTTP tests: **42 scenarios** — malformed input, many independent games, and the concurrent-request limit.
 
-Bản web tự lưu ván trên trình duyệt và kiểm tra lại lịch sử qua máy chủ khi khôi phục. Nếu đến lượt AI, máy sẽ tiếp tục sau bước kiểm tra. Người chơi có thể xuất JSON để sao lưu hoặc chuyển ván sang thiết bị khác; khi trình duyệt chặn lưu trữ, giao diện sẽ nhắc lưu tệp.
+Every push and pull request runs `mvn verify` and the Node.js tests on GitHub Actions. Scope, evidence, and known limits are in the [test report](docs/TEST_REPORT-2026-11-17.md) (Vietnamese).
 
-### Kiểm thử và bảo trì
+## Deployment
 
-Kết quả kiểm thử ngày **17/11/2026**:
+The repository includes a `Dockerfile` and a `render.yaml` Blueprint (Docker web service with a `/healthz` health check).
 
-- **101 kiểm thử Java** và **16 kiểm thử JavaScript** đạt.
-- Chơi thử desktop bằng Java Robot: **24 bước kiểm tra** và tình huống hoàn tác giữa hiệu ứng thắng đều đạt.
-- Kiểm thử trình duyệt Chrome: **31 luồng**, gồm thao tác chơi, JSON, tự lưu, mất mạng và cảm ứng giả lập.
-- Kiểm thử HTTP thực tế: **42 tình huống**, gồm dữ liệu sai, nhiều ván độc lập và giới hạn yêu cầu đồng thời.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/NgBaoToan/caro)
 
-Đã sửa lỗi thông báo thắng cũ xuất hiện sau khi hoàn tác trên desktop và lỗi thiếu ký tự biểu tượng nút trên Linux. Repository có `.gitignore` để loại trừ đầu ra build, log và tệp sinh tự động.
+Step-by-step guides (Vietnamese): [Render / Docker](docs/WEB_DEPLOY.md) · [GitHub Release with downloadable builds](docs/RELEASE.md).
 
-Xem phạm vi, bằng chứng và giới hạn trong [báo cáo kiểm thử](docs/TEST_REPORT-2026-11-17.md).
+## Roadmap
 
-## 4. Các phần đang hoàn thiện và định hướng phát triển
-
-Dự án đang ở giai đoạn hoàn thiện và kiểm chứng trước khi triển khai công khai. Những phần cần tiếp tục thực hiện gồm:
-
-| Hạng mục | Trạng thái hiện tại | Công việc tiếp theo |
+| Area | Status | Next step |
 |---|---|---|
-| Triển khai website công khai | Đã có Dockerfile và cấu hình Render; chưa có URL triển khai được xác nhận | Build/deploy thực tế, kiểm tra HTTPS, reverse proxy và khởi động dịch vụ |
-| Khả năng phục vụ nhiều người | Đã thử các ván độc lập và lượt gửi dồn 12 yêu cầu | Đo tải kéo dài, tài nguyên và độ trễ khi nhiều người chơi |
-| Tương thích trình duyệt, thiết bị | Đã thử Chrome và cảm ứng giả lập | Kiểm thử Firefox, Safari và thiết bị cảm ứng vật lý |
-| Đánh giá chất lượng AI | Đã có benchmark thời gian và kiểm thử các thế cờ | Mở rộng bộ thế cờ, đánh giá sức cờ qua các ván tự đấu |
+| Public website | Dockerfile and Render config ready; not yet deployed | Deploy, verify HTTPS and cold start |
+| Multi-user load | Independent games and a burst of 12 requests tested | Sustained load test; measure memory and latency |
+| Browser/device support | Chrome and emulated touch tested | Firefox, Safari, and real touch devices |
+| AI strength | Timing benchmark and tactical positions tested | Larger position suite; self-play rating |
 
-Các tính năng **dự kiến**, chưa được triển khai trong phiên bản hiện tại:
+Planned, not yet implemented:
 
-- Phòng đấu trực tuyến giữa hai thiết bị.
-- Tài khoản người chơi, lịch sử ván gắn với tài khoản và bảng xếp hạng.
-- Tùy chọn bộ luật khác, chẳng hạn điều kiện chặn hai đầu.
+- Online rooms for two players on different devices.
+- Player accounts, saved game history, and a leaderboard.
+- Alternative rule sets, such as "blocked at both ends does not win".
 
+## License
 
----
-
-Tác giả: **nbaotoan**.
+[MIT](LICENSE) © Nguyen Bao Toan ([@NgBaoToan](https://github.com/NgBaoToan))
