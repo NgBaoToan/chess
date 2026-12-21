@@ -315,8 +315,7 @@ impl Game {
                 break;
             }
             let ply = game.moves.len() + 1;
-            game.play_san(&token)
-                .map_err(|_| GameError::Pgn(format!("illegal move '{token}' at ply {ply}")))?;
+            game.play_san(&token).map_err(|_| GameError::Pgn(format!("illegal move '{token}' at ply {ply}")))?;
         }
         Ok(game)
     }

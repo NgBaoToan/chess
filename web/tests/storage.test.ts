@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  DEFAULT_SETTINGS,
+  clearGame,
+  loadGame,
+  loadSettings,
+  sanitizeSavedGame,
+  sanitizeSettings,
+  sanitizeSetup,
+  saveGame,
+  saveSettings,
+  type SavedGame,
+} from '../src/storage';
+
+class MemoryStorage {
+  data = new Map<string, string>();
+  getItem(k: string) {
+    return this.data.get(k) ?? null;
+  }
+  setItem(k: string, v: string) {
+    this.data.set(k, v);
+  }
+  removeItem(k: string) {
+    this.data.delete(k);
+  }
+}
+
+beforeEach(() => {
+  (globalThis as unknown as { localStorage: MemoryStorage }).localStorage = new MemoryStorage();
+});
+
+const game: SavedGame = {
+  version: 1,
+  setup: { mode: 'ai', human: 'b', level: 7, time: { base: 180, inc: 2 }, startFen: '', book: true },
+  moves: ['e2e4', 'e7e5', 'g1f3'],
+  clocks: [170_000, 175_500],
+  forcedOutcome: null,
+  flipped: true,
+  savedAt: 1,
+};
+
+describe('settings', () => {
+  it('uses defaults with the detected language when nothing is stored', () => {
+    expect(loadSettings('en')).toEqual({ ...DEFAULT_SETTINGS, lang: 'en' });
+  });
+  it('round-trips', () => {
+    const s = { ...DEFAULT_SETTINGS, theme: 'dark' as const, board: 'blue' as const, sound: false };
+    saveSettings(s);
+    expect(loadSettings('vi')).toEqual(s);
+  });
+  it('repairs invalid values field by field', () => {
+    const s = sanitizeSettings({ lang: 'fr', theme: 'dark', board: 42, sound: 'yes' });
+    expect(s.lang).toBe(DEFAULT_SETTINGS.lang);
+    expect(s.theme).toBe('dark');
+    expect(s.board).toBe(DEFAULT_SETTINGS.board);
+    expect(s.sound).toBe(DEFAULT_SETTINGS.sound);
+  });
+  it('survives corrupted JSON', () => {
+    localStorage.setItem('rustchess.settings.v1', '{not json');
+    expect(loadSettings('en')).toEqual({ ...DEFAULT_SETTINGS, lang: 'en' });
+  });
+});
+
+describe('setup', () => {
+  it('clamps numbers', () => {
+    const s = sanitizeSetup({ level: 99, time: { base: -5, inc: 1e9 } });
+    expect(s.level).toBe(10);
+    expect(s.time).toEqual({ base: 0, inc: 180 });
+  });
+});
+
+describe('saved game', () => {
+  it('round-trips', () => {
+    saveGame(game);
+    expect(loadGame()).toEqual(game);
+    clearGame();
+    expect(loadGame()).toBeNull();
+  });
+  it('rejects malformed moves and versions', () => {
+    expect(sanitizeSavedGame({ ...game, moves: ['e2e4', 'hello'] })).toBeNull();
+    expect(sanitizeSavedGame({ ...game, version: 2 })).toBeNull();
+    expect(sanitizeSavedGame('nope')).toBeNull();
+  });
+  it('drops invalid clocks and normalises forced outcomes', () => {
+    const g = sanitizeSavedGame({ ...game, clocks: [1, -1], forcedOutcome: { code: 'resign', winner: 'white', result: '0-1' } });
+    expect(g?.clocks).toBeNull();
+    expect(g?.forcedOutcome).toEqual({ code: 'resign', winner: 'white', result: '1-0' });
+  });
+});

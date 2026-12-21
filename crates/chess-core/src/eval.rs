@@ -295,11 +295,7 @@ pub fn evaluate_white(pos: &Position) -> Breakdown {
         let kfile = file_of(ksq);
         if kfile <= 2 || kfile >= 5 {
             let shield_zone = KING_ATTACKS[ksq as usize]
-                | if color == Color::White {
-                    KING_ATTACKS[ksq as usize] << 8
-                } else {
-                    KING_ATTACKS[ksq as usize] >> 8
-                };
+                | if color == Color::White { KING_ATTACKS[ksq as usize] << 8 } else { KING_ATTACKS[ksq as usize] >> 8 };
             let shield = (shield_zone & own_pawns).count_ones() as i32;
             king_mg += s * 8 * shield.min(3);
         }
@@ -404,8 +400,10 @@ mod tests {
     #[test]
     fn symmetry() {
         let fens = [
-            ("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
-             "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR b KQkq - 2 3"),
+            (
+                "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+                "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR b KQkq - 2 3",
+            ),
             ("8/5k2/8/3P4/8/8/2K5/8 w - - 0 1", "8/2k5/8/8/3p4/8/5K2/8 b - - 0 1"),
         ];
         for (a, b) in fens {

@@ -6,7 +6,7 @@
 use chess_core::eval::evaluate_white;
 use chess_core::movegen::divide;
 use chess_core::search::{Limits, SearchInfo, Searcher, mate_in};
-use chess_core::{Game, START_FEN, Position};
+use chess_core::{Game, Position, START_FEN};
 use std::io::{self, BufRead, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

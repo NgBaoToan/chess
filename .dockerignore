@@ -1,5 +1,6 @@
-*
-!pom.xml
-!src/
-!src/**
-!Dockerfile
+target
+web/node_modules
+web/dist
+web/src/wasm
+.git
+.claude

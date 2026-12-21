@@ -3,12 +3,12 @@
 //! reductions, reverse futility / futility / late-move pruning, killer and
 //! history heuristics, check extensions and a SEE-pruned quiescence search.
 
+use crate::bitboard::*;
 use crate::eval::evaluate;
 use crate::movegen::{GenType, generate, legal_moves};
 use crate::position::Position;
 use crate::tt::{Bound, TranspositionTable};
 use crate::types::*;
-use crate::bitboard::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -266,9 +266,7 @@ impl Searcher {
     pub fn clear(&mut self) {
         self.tt.clear();
         self.history.fill(0);
-        for k in &mut self.killers {
-            *k = [Move::NULL; 2];
-        }
+        self.killers.fill([Move::NULL; 2]);
     }
 
     pub fn nodes(&self) -> u64 {
@@ -390,9 +388,7 @@ impl Searcher {
             self.hashes.push(pos.hash());
         }
         self.tt.new_search();
-        for k in &mut self.killers {
-            *k = [Move::NULL; 2];
-        }
+        self.killers.fill([Move::NULL; 2]);
         for h in &mut self.history {
             *h /= 4;
         }
@@ -419,11 +415,8 @@ impl Searcher {
             self.can_stop = depth > 1;
             self.root_best = None;
             let mut window = 20;
-            let (mut alpha, mut beta) = if depth >= 4 && score.abs() < MATE_BOUND {
-                (score - window, score + window)
-            } else {
-                (-INF, INF)
-            };
+            let (mut alpha, mut beta) =
+                if depth >= 4 && score.abs() < MATE_BOUND { (score - window, score + window) } else { (-INF, INF) };
             let s = loop {
                 self.seldepth = 0;
                 let s = self.negamax(pos, depth, alpha, beta, 0, false);
@@ -471,7 +464,7 @@ impl Searcher {
                 score: s,
                 nodes: self.nodes,
                 time_ms,
-                nps: if time_ms > 0 { self.nodes * 1000 / time_ms } else { 0 },
+                nps: (self.nodes * 1000).checked_div(time_ms).unwrap_or(0),
                 hashfull: self.tt.hashfull(),
                 pv,
             });
@@ -506,7 +499,15 @@ impl Searcher {
         result
     }
 
-    fn negamax(&mut self, pos: &Position, mut depth: i32, mut alpha: i32, mut beta: i32, ply: usize, allow_null: bool) -> i32 {
+    fn negamax(
+        &mut self,
+        pos: &Position,
+        mut depth: i32,
+        mut alpha: i32,
+        mut beta: i32,
+        ply: usize,
+        allow_null: bool,
+    ) -> i32 {
         self.pv_len[ply] = ply;
         let root = ply == 0;
         let pv_node = beta - alpha > 1;

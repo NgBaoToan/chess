@@ -93,8 +93,7 @@ pub const KING_ATTACKS: [Bitboard; 64] =
     leaper_table(&[(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]);
 
 /// `PAWN_ATTACKS[color][sq]`: squares attacked by a pawn of `color` standing on `sq`.
-pub const PAWN_ATTACKS: [[Bitboard; 64]; 2] =
-    [leaper_table(&[(-1, 1), (1, 1)]), leaper_table(&[(-1, -1), (1, -1)])];
+pub const PAWN_ATTACKS: [[Bitboard; 64]; 2] = [leaper_table(&[(-1, 1), (1, 1)]), leaper_table(&[(-1, -1), (1, -1)])];
 
 /// Ray directions as (file delta, rank delta).
 /// 0 N, 1 NE, 2 E, 3 SE, 4 S, 5 SW, 6 W, 7 NW.

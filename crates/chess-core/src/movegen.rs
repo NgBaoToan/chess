@@ -99,11 +99,8 @@ pub fn generate(pos: &Position, kind: GenType, list: &mut MoveList) {
     // Castling.
     if kind == GenType::All && pos.castling_rights() != 0 {
         let rights = pos.castling_rights();
-        let (k_right, q_right, ksq) = if us == Color::White {
-            (castle::WK, castle::WQ, 4u8)
-        } else {
-            (castle::BK, castle::BQ, 60u8)
-        };
+        let (k_right, q_right, ksq) =
+            if us == Color::White { (castle::WK, castle::WQ, 4u8) } else { (castle::BK, castle::BQ, 60u8) };
         if rights & (k_right | q_right) != 0 && !pos.is_attacked(ksq, them) {
             if rights & k_right != 0
                 && occ & (bit(ksq + 1) | bit(ksq + 2)) == 0

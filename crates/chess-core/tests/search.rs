@@ -20,7 +20,7 @@ fn mate_in_one() {
 
 #[test]
 fn mate_in_two() {
-    // Classic: 1. Qh6+?? no — use a simple ladder mate with two rooks.
+    // Two-rook ladder: Rb7 (or Ra7) then mate on the eighth rank.
     let (m, sc) = best("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", 6);
     assert!(sc >= MATE_BOUND, "score {sc}");
     assert_eq!(mate_in(sc), Some(2));
@@ -44,7 +44,7 @@ fn avoids_being_mated() {
     let qxf7 = parse_uci(&after, "h5f7");
     if let Some(m) = qxf7 {
         let mate = after.make_move(m);
-        assert!(chess_core::legal_moves(&mate).len() > 0, "engine allowed Qxf7#: {}", r.best_move);
+        assert!(!chess_core::legal_moves(&mate).is_empty(), "engine allowed Qxf7#: {}", r.best_move);
     }
     assert!(r.score > -MATE_BOUND);
 }
@@ -149,7 +149,8 @@ fn engine_self_play_produces_legal_game() {
         if g.outcome().is_over() {
             break;
         }
-        let r = s.search(g.position(), &g.hash_history(), &Limits { depth: Some(4), ..Default::default() }, &mut |_| {});
+        let r =
+            s.search(g.position(), &g.hash_history(), &Limits { depth: Some(4), ..Default::default() }, &mut |_| {});
         g.play(r.best_move).expect("engine move must be legal");
     }
     let pgn = g.to_pgn();

@@ -105,10 +105,11 @@ pub fn identify(start_fen: &str, sans: &[&str]) -> Option<(&'static str, &'stati
     let mut best: Option<(usize, &'static str, &'static str)> = None;
     for &(eco, name, line) in OPENINGS {
         let moves: Vec<&str> = line.split(' ').collect();
-        if moves.len() <= sans.len() && moves.iter().zip(sans).all(|(a, b)| a == b) {
-            if best.is_none_or(|(n, _, _)| moves.len() > n) {
-                best = Some((moves.len(), eco, name));
-            }
+        if moves.len() <= sans.len()
+            && moves.iter().zip(sans).all(|(a, b)| a == b)
+            && best.is_none_or(|(n, _, _)| moves.len() > n)
+        {
+            best = Some((moves.len(), eco, name));
         }
     }
     best.map(|(_, e, n)| (e, n))

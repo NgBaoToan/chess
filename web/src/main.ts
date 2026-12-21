@@ -124,6 +124,8 @@ class App {
     this.analysis = null;
     this.aiInfo = null;
     this.aiThinking = false;
+    this.bookMove = false;
+    this.analysisFen = '';
     // A game restored or imported in a finished state should not pop up the result again.
     this.quietResult = forced !== null || moves.length > 0;
     this.resultShownFor = '';
@@ -595,6 +597,8 @@ class App {
       const w = this.outcome.winner;
       (bar.querySelector('.evalbar-fill') as HTMLElement).style.height = `${w === 'white' ? 100 : w === 'black' ? 0 : 50}%`;
       (bar.querySelector('.evalbar-label') as HTMLElement).textContent = this.outcome.result === '1/2-1/2' ? '½' : this.outcome.result;
+      el.innerHTML = '';
+      return;
     } else if (info) {
       const share = whiteShare(info.score, info.mate);
       (bar.querySelector('.evalbar-fill') as HTMLElement).style.height = `${share * 100}%`;

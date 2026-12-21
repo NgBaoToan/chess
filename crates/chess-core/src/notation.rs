@@ -81,11 +81,7 @@ pub fn parse_uci(pos: &Position, uci: &str) -> Option<Move> {
 }
 
 fn normalize_san(s: &str) -> String {
-    let mut t: String = s
-        .trim()
-        .chars()
-        .filter(|c| !matches!(c, '+' | '#' | '!' | '?'))
-        .collect();
+    let mut t: String = s.trim().chars().filter(|c| !matches!(c, '+' | '#' | '!' | '?')).collect();
     t = t.replace('0', "O");
     if t.ends_with("e.p.") {
         t.truncate(t.len() - 4);

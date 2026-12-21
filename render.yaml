@@ -1,9 +1,11 @@
 services:
   - type: web
-    name: caroai
+    name: rustchess
     runtime: docker
     plan: free
     healthCheckPath: /healthz
     envVars:
       - key: HOST
         value: 0.0.0.0
+      - key: ENGINE_CONCURRENCY
+        value: "1"
