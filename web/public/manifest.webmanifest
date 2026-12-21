@@ -1,0 +1,13 @@
+{
+  "name": "RustChess",
+  "short_name": "RustChess",
+  "description": "Play chess against a Rust engine compiled to WebAssembly. Works offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#15171a",
+  "theme_color": "#c2591e",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

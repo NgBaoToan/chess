@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/chess-core", "crates/chess-uci", "crates/chess-wasm"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+authors = ["Nguyen Bao Toan"]
+repository = "https://github.com/NgBaoToan/caro"
+rust-version = "1.85"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[profile.release.package.chess-wasm]
+opt-level = 3
+
+[profile.test]
+opt-level = 3

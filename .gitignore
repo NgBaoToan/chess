@@ -16,3 +16,11 @@
 *.iml
 .DS_Store
 Thumbs.db
+
+# Rust
+/target/
+# Web front end
+web/node_modules/
+web/dist/
+web/src/wasm/
+.claude/
