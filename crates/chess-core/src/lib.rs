@@ -21,6 +21,8 @@
 //! assert!(game.legal_moves().contains(r.best_move));
 //! ```
 
+#![forbid(unsafe_code)]
+
 pub mod bitboard;
 pub mod eval;
 pub mod game;

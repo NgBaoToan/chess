@@ -347,8 +347,8 @@ class App {
     if (!this.isLive || this.over || !this.humanToMove()) return;
     const gen = this.generation;
     $('btn-hint').classList.add('busy');
+    const helper = new EngineClient();
     try {
-      const helper = new EngineClient();
       const r = await helper.think({
         startFen: this.live.startFen,
         moves: [...this.moves],
@@ -357,13 +357,13 @@ class App {
         seed: 7,
         useBook: false,
       });
-      helper.dispose();
       if (gen !== this.generation || !r.best) return;
       this.hintArrow = { from: r.best.slice(0, 2), to: r.best.slice(2, 4), kind: 'hint' };
       this.render(false);
     } catch {
       /* cancelled */
     } finally {
+      helper.dispose();
       $('btn-hint').classList.remove('busy');
     }
   }
@@ -540,9 +540,14 @@ class App {
       .map((r) => `<li><span class="num">${r.num}.</span>${r.white === undefined ? '<span class="mv">…</span>' : cell(r.white)}${cell(r.black)}</li>`)
       .join('');
     if (this.over && this.isLive) ol.insertAdjacentHTML('beforeend', `<li class="result">${this.outcome.result}</li>`);
-    const cur = ol.querySelector('.current');
-    if (cur) cur.scrollIntoView({ block: 'nearest' });
-    else ol.scrollTop = ol.scrollHeight;
+    // Scroll only the list (scrollIntoView would also scroll the page on phones).
+    const cur = ol.querySelector<HTMLElement>('.current');
+    if (cur) {
+      const row = cur.parentElement as HTMLElement;
+      if (row.offsetTop < ol.scrollTop || row.offsetTop + row.offsetHeight > ol.scrollTop + ol.clientHeight) {
+        ol.scrollTop = row.offsetTop - ol.clientHeight / 2;
+      }
+    } else ol.scrollTop = ol.scrollHeight;
   }
 
   private playerName(color: Color): string {
@@ -558,7 +563,7 @@ class App {
       const caps = color === 'w' ? mat.byWhite : mat.byBlack;
       const capColor = color === 'w' ? 'b' : 'w';
       const adv = color === 'w' ? mat.balance : -mat.balance;
-      const capturedHtml = caps.map((k) => `<span class="piece mini ${capColor}${k.toUpperCase()}"></span>`).join('');
+      const capturedHtml = caps.map((k) => `<span class="piece mini cap-${capColor} ${capColor}${k.toUpperCase()}"></span>`).join('');
       const thinking = this.aiThinking && this.live.turn === color && this.isLive;
       return `<div class="player ${this.live.turn === color && !this.over ? 'to-move' : ''}">
         <span class="piece avatar ${color}K"></span>

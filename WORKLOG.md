@@ -1,0 +1,144 @@
+# Nhật ký công việc — chuyển Caro sang Cờ vua (RustChess)
+
+Ngày làm: 21–22/12/2026, trên nhánh git `chess` (chưa push, chưa merge vào `main`).
+
+## 1. Yêu cầu
+
+Chuyển dự án từ cờ Caro (Java) sang **cờ vua**, dùng công nghệ tốt nhất hiện tại, kể cả
+**Rust**; hoàn thiện tối đa và ghi lại những gì đã làm vào file `.md` này.
+
+## 2. Công cụ đã cài trên máy
+
+| Công cụ | Cách cài | Ghi chú |
+|---|---|---|
+| Rust (rustup, stable) | `winget install Rustlang.Rustup` | Máy chưa có MSVC Build Tools nên đặt mặc định toolchain `stable-x86_64-pc-windows-gnu` |
+| Target `wasm32-unknown-unknown` | `rustup target add` | để build WebAssembly |
+| `wasm-bindgen-cli` 0.2.130 | `cargo install` | phải trùng phiên bản với crate `wasm-bindgen` |
+| Node.js 26 | `winget install OpenJS.NodeJS` | nằm ở `C:\Program Files\nodejs` |
+
+Không có Docker, Maven, `wasm-opt` trên máy → Dockerfile và workflow CI **chưa chạy thử
+được tại máy**, chỉ được viết và rà soát (xem mục 8).
+
+## 3. Kiến trúc mới
+
+```
+crates/
+  chess-core/    thư viện cờ vua thuần Rust, không phụ thuộc, cấm unsafe
+  chess-uci/     engine dòng lệnh chuẩn UCI (file chạy `rustchess`)
+  chess-wasm/    bindings WebAssembly cho trình duyệt
+  chess-server/  máy chủ HTTP axum: phục vụ web + API /api/bestmove
+web/             giao diện Vite 8 + TypeScript 7, không framework
+scripts/build-wasm.mjs   build WASM + sinh bindings
+```
+
+Toàn bộ mã Java cũ (Caro: `pom.xml`, `src/`, `bench/`, script cũ, tài liệu cũ) đã được xoá
+bằng `git rm`; lịch sử vẫn còn trong git ở nhánh `main`.
+
+## 4. Engine (chess-core)
+
+- **Bàn cờ:** bitboard + mảng ô; bảng tấn công tính lúc biên dịch (`const fn`), không cần
+  khởi tạo khi chạy — hợp với WASM.
+- **Sinh nước:** giả hợp lệ + lọc hợp lệ; kiểm chứng bằng **perft** chuẩn (vị trí đầu tới
+  độ sâu 5–6, Kiwipete, vị trí 3–6 và bản đối xứng). perft 6 = 119.060.324 trong 4,5 s
+  (~26 triệu nút/giây).
+- **Ký hiệu:** FEN (có kiểm tra hợp lệ), SAN, UCI, PGN nhập/xuất; luật hoà: lặp ba lần,
+  50 nước, không đủ quân.
+- **Tìm kiếm:** iterative deepening, PVS, aspiration windows, bảng chuyển vị (Zobrist),
+  null move, LMR, reverse futility, futility, LMP, IIR, mở rộng khi chiếu, mate distance
+  pruning, killer/history, SEE chính xác, quiescence với delta pruning. Đồng hồ trừu tượng
+  để chạy được cả native lẫn WASM.
+- **Đánh giá:** bảng PeSTO chuyển pha trung/tàn cuộc, độ cơ động, cặp tượng, cấu trúc tốt
+  (tốt thông, cô lập, chồng), xe cột mở, che chắn vua, mop-up khi thắng tàn cuộc, giảm điểm
+  tàn cuộc dễ hoà.
+- **Cấp độ 1–10:** cấp 1–6 chấm điểm mọi nước gốc bằng tìm kiếm nông rồi cộng nhiễu
+  (không bao giờ bỏ lỡ nước chiếu hết); cấp 7–10 tìm kiếm đầy đủ 0,25–3 giây.
+- **Khai cuộc:** ~90 biến khai cuộc có mã ECO, vừa để hiển thị tên khai cuộc vừa làm sách
+  khai cuộc cho máy.
+
+### Kết quả thi đấu giữa các cấp
+
+Chạy `cargo run --release -p chess-core --example levels -- A B 10` (10 ván, khai cuộc
+ngẫu nhiên từ sách, đổi màu luân phiên):
+
+| Cặp đấu | Kết quả (cấp thấp hơn) |
+|---|---|
+| Cấp 1 – cấp 3 | 0/10 (cấp 3 thắng cả 10) |
+| Cấp 3 – cấp 5 | 0/10 |
+| Cấp 5 – cấp 7 | 0/10 |
+| Cấp 6 – cấp 8 | 0/8 (cấp 8 thắng cả 8) |
+
+→ Cấp độ được sắp xếp đúng thứ tự độ mạnh.
+
+## 5. Engine UCI (chess-uci)
+
+Hỗ trợ `uci`, `isready`, `ucinewgame`, `setoption Hash / Clear Hash`, `position`,
+`go depth/movetime/nodes/wtime/btime/winc/binc/movestogo/infinite/perft`, `stop`, `quit`,
+cùng lệnh tiện ích `d`, `eval`, `perft`, `bench`. Dùng được trong Arena, Cute Chess, BanksiaGUI…
+Ví dụ: độ sâu 14 trong 0,7 s sau 1.e4 e5.
+
+## 6. Giao diện web (web/)
+
+- Engine chạy trong **Web Worker** (WASM ~223 KB, 85 KB gzip) nên giao diện không bị đứng;
+  huỷ suy nghĩ bằng cách kết thúc worker.
+- Chơi với máy (chọn màu, cấp 1–10) hoặc hai người; đồng hồ (bullet → classical, có cộng giờ).
+- Kéo-thả hoặc bấm để đi, chọn quân phong cấp, mũi tên/đánh dấu bằng chuột phải,
+  lật bàn cờ, gợi ý nước đi, đi lại, xin hoà, đầu hàng.
+- Thanh đánh giá + đường đi chính (PV) từ engine phân tích, tên khai cuộc, quân bị bắt
+  và chênh lệch vật chất, danh sách nước đi có thể bấm để xem lại.
+- Nhập/xuất **PGN** và **FEN**, sao chép, tải file.
+- Bộ quân SVG tự vẽ (không dùng tài sản có bản quyền), âm thanh tổng hợp bằng Web Audio,
+  giao diện sáng/tối, nhiều màu bàn cờ, song ngữ **Việt/Anh**.
+- Tự lưu ván đang chơi (localStorage, có kiểm tra dữ liệu hỏng), **PWA** chơi offline.
+- Bố cục đáp ứng cho điện thoại.
+
+## 7. Máy chủ (chess-server)
+
+axum 0.8 + tokio: `/healthz`, `/api/version`, `POST /api/bestmove` (giới hạn thời gian,
+độ sâu, số luồng engine đồng thời, trả 503 khi bận), phục vụ `web/dist` với header bảo mật
+(CSP chặt, `nosniff`, `X-Frame-Options: DENY`), nén, cache dài cho `/assets/`.
+
+## 8. Kiểm thử và kết quả
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `cargo test --workspace --release` | 59 test đều qua (perft, chiến thuật, SEE, PGN, API…) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | sạch |
+| `cargo fmt --check` | sạch |
+| `npx vitest run` (web) | 39 test đều qua, gồm test dùng WASM thật |
+| `npx tsc --noEmit`, `npm run build` | sạch |
+| Thử tay trong trình duyệt | nước đi click/kéo-thả, phong cấp, hoà thiếu quân, nhập PGN (ván Opera, Immortal), xem lại ván, gợi ý, chơi quân đen có đồng hồ 3+2, hết giờ, tự khôi phục sau tải lại, chủ đề tối, tiếng Việt, khổ điện thoại |
+| chess-server chạy thật | `/healthz` OK, `/api/bestmove` trả Nc6, web chạy dưới CSP không lỗi console |
+
+**Chưa kiểm được tại máy:** build Docker, các workflow GitHub Actions (CI, Pages, Release) —
+máy không có Docker và nhánh chưa được push.
+
+### Lỗi đã phát hiện và sửa trong quá trình làm
+
+- SEE trả sai (320 thay vì 220) do cắt tỉa sớm → dùng thuật toán swap chính xác.
+- Lệnh `bench` của UCI chỉ tìm 1024 nút vì cờ `stop` còn bật → đặt lại trước khi chạy.
+- Nhãn "nước sách" cũ còn hiện sau khi nhập PGN; bảng engine vẫn phân tích khi ván đã kết thúc.
+- Quân đen bị bắt gần như vô hình ở giao diện tối → thêm viền sáng.
+- Trên điện thoại, cuộn danh sách nước đi làm cuộn cả trang → chỉ cuộn trong khung.
+- Logic khôi phục ván / hiển thị hộp kết quả sau khi tải lại trang.
+- Worker của nút Gợi ý không được giải phóng khi lỗi → luôn giải phóng trong `finally`.
+
+## 9. Triển khai
+
+- **GitHub Pages:** workflow `pages.yml` build và đăng `web/dist` khi push lên `main`
+  (cần bật *Settings → Pages → Source: GitHub Actions* một lần).
+- **Docker / Render:** `Dockerfile` nhiều tầng, `render.yaml` sẵn sàng.
+- **Release:** đẩy tag `v2.0.0` → build engine + server cho Linux/Windows/macOS và file zip web.
+
+Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
+
+## 10. Việc bạn cần làm khi thức dậy
+
+1. Xem thử: `cd web && npm install && npm run wasm && npm run dev`.
+2. Nếu hài lòng: merge nhánh `chess` vào `main` và push (tôi **không** push gì cả).
+3. Bật GitHub Pages nếu muốn có bản chơi online.
+
+## 11. Hướng phát triển tiếp
+
+- Tìm kiếm đa luồng trong trình duyệt (cần header cross-origin isolation).
+- Đánh giá NNUE huấn luyện từ tự chơi.
+- Chơi online hai thiết bị, câu đố, Chess960, đóng gói desktop (Tauri).

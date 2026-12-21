@@ -495,10 +495,12 @@ textarea {
   height: 18px;
   margin-right: -5px;
 }
-[data-theme='dark'] .piece.mini,
 [data-theme='dark'] .piece.avatar,
 [data-theme='dark'] .piece-chip {
   filter: drop-shadow(0 0 1px rgb(255 255 255 / 55%));
+}
+[data-theme='dark'] .piece.mini.cap-b {
+  filter: drop-shadow(0 0 0.6px #f2efe8) drop-shadow(0 0 0.6px #f2efe8);
 }
 .adv {
   margin-left: 10px;
@@ -605,6 +607,7 @@ textarea {
   color: var(--muted);
 }
 .moves {
+  position: relative;
   list-style: none;
   margin: 0;
   padding: 0;
