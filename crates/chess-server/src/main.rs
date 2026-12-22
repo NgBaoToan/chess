@@ -2,7 +2,7 @@
 //!
 //! Environment variables: `HOST` (default 127.0.0.1), `PORT` (default 8080),
 //! `DIST_DIR` (default `web/dist`), `ENGINE_CONCURRENCY` (default: CPU count),
-//! `DATABASE_PATH` (default `data/chess.db`).
+//! `DATABASE_PATH` (default `data/chess.db`), `CLIENT_IP_HEADER` (default none).
 
 use chess_server::db::Db;
 use chess_server::{AppState, router};
@@ -34,7 +34,12 @@ async fn main() {
         dist.display(),
         db_path.display()
     );
-    axum::serve(listener, router(AppState::new(concurrency, db), dist))
+    let mut state = AppState::new(concurrency, db);
+    if let Ok(name) = std::env::var("CLIENT_IP_HEADER") {
+        state = state.client_ip_header(name.parse().expect("valid CLIENT_IP_HEADER"));
+    }
+    let app = router(state, dist).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

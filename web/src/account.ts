@@ -74,9 +74,21 @@ export async function probe(): Promise<Host> {
   return data.user ? { kind: 'signed-in', username: data.user.username } : { kind: 'signed-out' };
 }
 
-export async function signIn(action: 'login' | 'register', username: string, password: string): Promise<string> {
-  return (await call<{ username: string }>('POST', `auth/${action}`, { username, password })).username;
+/** `recovery_code` comes with every new code and is never shown again. */
+export interface SignedIn {
+  username: string;
+  recovery_code?: string;
 }
+
+export const signIn = (action: 'login' | 'register', username: string, password: string) =>
+  call<SignedIn>('POST', `auth/${action}`, { username, password });
+/** Sets a new password with a recovery code; the answer holds the next code. */
+export const recover = (username: string, code: string, new_password: string) =>
+  call<SignedIn>('POST', 'auth/recover', { username, code, new_password });
+export const changePassword = (password: string, new_password: string) =>
+  call<SignedIn>('POST', 'auth/password', { password, new_password });
+export const newRecoveryCode = (password: string) => call<SignedIn>('POST', 'auth/recovery-code', { password });
+export const deleteAccount = (password: string) => call<null>('POST', 'auth/delete', { password });
 
 export const signOut = () => call<null>('POST', 'auth/logout');
 export const fetchState = () => call<unknown>('GET', 'state');

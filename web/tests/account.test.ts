@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, probe, putGame, signIn } from '../src/account';
+import { ApiError, probe, putGame, recover, signIn } from '../src/account';
 
 const respond = (body: string, status = 200, type = 'application/json') =>
   vi.fn(async (_url: URL, _init: RequestInit) => new Response(body, { status, headers: { 'content-type': type } }));
@@ -33,6 +33,16 @@ describe('requests', () => {
     await putGame({ id: 'abc', mode: 'ai', human: 'w', level: 1, start_fen: '', moves: [], code: 'resign', result: '0-1' });
     expect(String(f.mock.calls[0][0])).toBe('https://example.test/chess/api/games/abc');
     expect(JSON.parse(String(f.mock.calls[0][1].body))).not.toHaveProperty('id');
+  });
+  it('pass on a new recovery code', async () => {
+    const f = respond('{"username":"alice","recovery_code":"AAAA-BBBB"}');
+    vi.stubGlobal('fetch', f);
+    expect(await recover('alice', 'OLD', 'battery staple')).toEqual({ username: 'alice', recovery_code: 'AAAA-BBBB' });
+    expect(JSON.parse(String(f.mock.calls[0][1].body))).toEqual({
+      username: 'alice',
+      code: 'OLD',
+      new_password: 'battery staple',
+    });
   });
   it('surface the server error code', async () => {
     vi.stubGlobal('fetch', respond('{"error":"wrong-credentials"}', 401));

@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 pub const MAX_GAMES: i64 = 1_000;
 
 /// Applied in order; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE users (
         id            INTEGER PRIMARY KEY,
         username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -41,7 +42,13 @@ const MIGRATIONS: &[&str] = &["
         PRIMARY KEY (user_id, id)
     );
     CREATE INDEX games_recent ON games(user_id, finished_at DESC);
-"];
+",
+    "
+    -- NULL for accounts created before recovery codes existed.
+    ALTER TABLE users ADD COLUMN recovery_hash BLOB;
+    CREATE INDEX sessions_user ON sessions(user_id);
+",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct User {
@@ -102,11 +109,18 @@ impl Db {
     }
 
     /// Creates a user; `None` if the name is taken (ignoring case).
-    pub fn create_user(&self, username: &str, password_hash: &str, now: i64) -> Result<Option<User>> {
+    pub fn create_user(
+        &self,
+        username: &str,
+        password_hash: &str,
+        recovery_hash: &[u8],
+        now: i64,
+    ) -> Result<Option<User>> {
         let conn = self.conn();
         let added = conn.execute(
-            "INSERT INTO users (username, password_hash, created_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
-            params![username, password_hash, now],
+            "INSERT INTO users (username, password_hash, recovery_hash, created_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT DO NOTHING",
+            params![username, password_hash, recovery_hash, now],
         )?;
         Ok((added == 1).then(|| User { id: conn.last_insert_rowid(), username: username.to_string() }))
     }
@@ -117,6 +131,52 @@ impl Db {
                 Ok((User { id: r.get(0)?, username: r.get(1)? }, r.get(2)?))
             })
             .optional()
+    }
+
+    /// Sets a new password and signs the user out everywhere.
+    pub fn set_password(&self, user_id: i64, password_hash: &str) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("UPDATE users SET password_hash = ?2 WHERE id = ?1", params![user_id, password_hash])?;
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+        tx.commit()
+    }
+
+    pub fn set_recovery(&self, user_id: i64, recovery_hash: &[u8]) -> Result<()> {
+        self.conn().execute("UPDATE users SET recovery_hash = ?2 WHERE id = ?1", params![user_id, recovery_hash])?;
+        Ok(())
+    }
+
+    pub fn find_by_recovery(&self, username: &str, recovery_hash: &[u8]) -> Result<Option<User>> {
+        self.conn()
+            .query_row(
+                "SELECT id, username FROM users WHERE username = ?1 AND recovery_hash = ?2",
+                params![username, recovery_hash],
+                |r| Ok(User { id: r.get(0)?, username: r.get(1)? }),
+            )
+            .optional()
+    }
+
+    /// Uses up a recovery code: sets a new password and code, and signs the user out everywhere.
+    /// `false` if the code was used or replaced in the meantime.
+    pub fn recover(&self, user_id: i64, old: &[u8], password_hash: &str, new: &[u8]) -> Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE users SET password_hash = ?3, recovery_hash = ?4 WHERE id = ?1 AND recovery_hash = ?2",
+            params![user_id, old, password_hash, new],
+        )?;
+        if changed == 1 {
+            tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user_id])?;
+        }
+        tx.commit()?;
+        Ok(changed == 1)
+    }
+
+    /// Deletes the user with all sessions, settings and games.
+    pub fn delete_user(&self, user_id: i64) -> Result<()> {
+        self.conn().execute("DELETE FROM users WHERE id = ?1", [user_id])?;
+        Ok(())
     }
 
     pub fn create_session(&self, token_hash: &[u8], user_id: i64, now: i64, expires_at: i64) -> Result<()> {
@@ -218,7 +278,7 @@ mod tests {
     fn reopening_keeps_data_and_does_not_migrate_twice() {
         let path = std::env::temp_dir().join(format!("chess-db-{}.sqlite", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        Db::open(&path).unwrap().create_user("alice", "h", 1).unwrap().unwrap();
+        Db::open(&path).unwrap().create_user("alice", "h", b"r", 1).unwrap().unwrap();
         let db = Db::open(&path).unwrap();
         assert_eq!(db.find_user("ALICE").unwrap().unwrap().0.username, "alice");
         drop(db);
@@ -228,9 +288,24 @@ mod tests {
     }
 
     #[test]
+    fn upgrades_a_first_version_database() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        tx.execute_batch(MIGRATIONS[0]).unwrap();
+        tx.execute("INSERT INTO users (username, password_hash, created_at) VALUES ('alice', 'h', 1)", []).unwrap();
+        tx.pragma_update(None, "user_version", 1).unwrap();
+        tx.commit().unwrap();
+        let db = Db::prepare(conn).unwrap();
+        let alice = db.find_user("alice").unwrap().unwrap().0;
+        assert_eq!(db.find_by_recovery("alice", b"").unwrap(), None, "an account without a code has no valid code");
+        db.set_recovery(alice.id, b"r").unwrap();
+        assert_eq!(db.find_by_recovery("alice", b"r").unwrap(), Some(alice));
+    }
+
+    #[test]
     fn sessions_expire() {
         let db = Db::in_memory().unwrap();
-        let u = db.create_user("alice", "h", 1).unwrap().unwrap();
+        let u = db.create_user("alice", "h", b"r", 1).unwrap().unwrap();
         db.create_session(b"t", u.id, 10, 20).unwrap();
         assert_eq!(db.session_user(b"t", 19).unwrap(), Some(u));
         assert_eq!(db.session_user(b"t", 20).unwrap(), None);

@@ -112,6 +112,7 @@ Máy chủ chạy tại <http://127.0.0.1:8080> và đọc các biến môi trư
 | `PORT` | `8080` | Cổng |
 | `DIST_DIR` | `web/dist` | Thư mục chứa bản web đã build |
 | `DATABASE_PATH` | `data/chess.db` | Tệp SQLite chứa tài khoản và ván cờ; tự tạo nếu chưa có |
+| `CLIENT_IP_HEADER` | không có | Header mà reverse proxy dùng để chuyển tiếp địa chỉ người truy cập, ví dụ `X-Real-IP`; dùng để giới hạn tạo tài khoản |
 | `ENGINE_CONCURRENCY` | số nhân CPU | Số lượt tính nước đi được chạy cùng lúc |
 
 </details>
@@ -217,12 +218,19 @@ Dùng `GET /healthz` để kiểm tra máy chủ còn hoạt động.
 | Địa chỉ | Công dụng |
 |---|---|
 | `POST /api/auth/register`, `/login`, `/logout` | Nhận `username` và `password` dạng JSON; phiên đăng nhập là cookie `HttpOnly`, dùng được 30 ngày |
+| `POST /api/auth/password`, `/recovery-code`, `/delete` | Đổi mật khẩu, tạo mã khôi phục mới, hoặc xóa tài khoản cùng toàn bộ dữ liệu; đều phải gửi `password` hiện tại |
+| `POST /api/auth/recover` | Đặt `new_password` bằng `username` và mã khôi phục `code` |
 | `GET /api/auth/me` | Người đang đăng nhập, hoặc `null` |
 | `GET`, `PUT /api/state` | Cài đặt và ván đang chơi dở |
 | `GET /api/games`, `PUT /api/games/{id}` | Ván đã xong; máy chủ đi lại từng nước để kiểm tra trước khi lưu, giữ 1000 ván mới nhất |
 
 Mật khẩu được băm bằng Argon2id, và chỉ bản băm của mã phiên được lưu. Sai mật khẩu 10 lần thì tên đó phải đợi 10 phút.
-Không thu thập email, nên quên mật khẩu thì không đặt lại được.
+Không thu thập email: mã khôi phục, chỉ hiện một lần khi đăng ký, là cách duy nhất để đặt lại mật khẩu đã quên.
+Đổi hoặc đặt lại mật khẩu sẽ đăng xuất mọi thiết bị khác.
+
+Mỗi địa chỉ được tạo 10 tài khoản mỗi giờ. Khi đứng sau reverse proxy, mọi người truy cập đều mang địa chỉ của proxy và dùng
+chung giới hạn này, nên hãy đặt `CLIENT_IP_HEADER`, nhưng chỉ dùng header mà chính proxy luôn tự ghi.
+
 Hãy đặt máy chủ sau HTTPS: cookie được đánh dấu `Secure` khi proxy gửi `X-Forwarded-Proto: https`.
 
 ## Phát triển
