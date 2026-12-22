@@ -53,5 +53,5 @@ cd web; npx tsc --noEmit; npx vitest run
 ## 4. Dùng engine với phần mềm cờ
 
 1. `cargo build --release -p chess-uci`
-2. Trong Cute Chess / Arena / BanksiaGUI, thêm engine mới, trỏ tới `target\release\rustchess.exe`, giao thức **UCI**.
+2. Trong Cute Chess / Arena / BanksiaGUI, thêm engine mới, trỏ tới `target\release\chess.exe`, giao thức **UCI**.
 3. Tùy chọn hỗ trợ: `Hash` (MB), `Clear Hash`. Lệnh thêm khi gõ tay: `d` (in bàn cờ), `eval`, `perft N`, `bench`.

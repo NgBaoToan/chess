@@ -1,7 +1,7 @@
-// Service worker: makes RustChess installable and playable offline.
+// Service worker: makes the app installable and playable offline.
 // Navigations are network-first (to pick up new releases); hashed build assets
 // (JS, CSS, WASM) are cache-first because their names change on every build.
-const CACHE = 'rustchess-v2';
+const CACHE = 'chess-v3';
 const scope = self.registration.scope;
 const CORE = ['./', './index.html', './icon.svg', './manifest.webmanifest'].map((p) => new URL(p, scope).href);
 

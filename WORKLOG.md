@@ -1,6 +1,6 @@
-# Nhật ký công việc — chuyển Caro sang Cờ vua (RustChess)
+# Nhật ký công việc — chuyển Caro sang Cờ vua
 
-Ngày làm: 21–22/12/2026, trên nhánh git `chess` (chưa push, chưa merge vào `main`).
+Ngày làm: 21–22/12/2026, trên nhánh git `chess` (đã merge vào `main` và push lên GitHub).
 
 ## 1. Yêu cầu
 
@@ -17,14 +17,14 @@ Chuyển dự án từ cờ Caro (Java) sang **cờ vua**, dùng công nghệ t�
 | Node.js 26 | `winget install OpenJS.NodeJS` | nằm ở `C:\Program Files\nodejs` |
 
 Không có Docker, Maven, `wasm-opt` trên máy → Dockerfile và workflow CI **chưa chạy thử
-được tại máy**, chỉ được viết và rà soát (xem mục 8).
+được tại máy**, chỉ kiểm tra trên GitHub Actions (xem mục 8).
 
 ## 3. Kiến trúc mới
 
 ```
 crates/
   chess-core/    thư viện cờ vua thuần Rust, không phụ thuộc, cấm unsafe
-  chess-uci/     engine dòng lệnh chuẩn UCI (file chạy `rustchess`)
+  chess-uci/     engine dòng lệnh chuẩn UCI (file chạy `chess`)
   chess-wasm/    bindings WebAssembly cho trình duyệt
   chess-server/  máy chủ HTTP axum: phục vụ web + API /api/bestmove
 web/             giao diện Vite 8 + TypeScript 7, không framework
@@ -109,8 +109,9 @@ axum 0.8 + tokio: `/healthz`, `/api/version`, `POST /api/bestmove` (giới hạn
 | Thử tay trong trình duyệt | nước đi click/kéo-thả, phong cấp, hoà thiếu quân, nhập PGN (ván Opera, Immortal), xem lại ván, gợi ý, chơi quân đen có đồng hồ 3+2, hết giờ, tự khôi phục sau tải lại, chủ đề tối, tiếng Việt, khổ điện thoại |
 | chess-server chạy thật | `/healthz` OK, `/api/bestmove` trả Nc6, web chạy dưới CSP không lỗi console |
 
-**Chưa kiểm được tại máy:** build Docker, các workflow GitHub Actions (CI, Pages, Release) —
-máy không có Docker và nhánh chưa được push.
+Lần chạy đầu trên GitHub Actions: build + smoke test Docker và phần web đều qua; test Rust
+hỏng một lần do lỗi trong test API (đã sửa, xem bên dưới). Bước đăng GitHub Pages lỗi 404 vì
+Pages chưa được bật. Workflow Release **chưa chạy thử** (chỉ chạy khi đẩy tag).
 
 ### Lỗi đã phát hiện và sửa trong quá trình làm
 
@@ -121,6 +122,8 @@ máy không có Docker và nhánh chưa được push.
 - Trên điện thoại, cuộn danh sách nước đi làm cuộn cả trang → chỉ cuộn trong khung.
 - Logic khôi phục ván / hiển thị hộp kết quả sau khi tải lại trang.
 - Worker của nút Gợi ý không được giải phóng khi lỗi → luôn giải phóng trong `finally`.
+- Test API lúc qua lúc hỏng (21/659 lần) vì các test song song ghi đè cùng một `index.html`
+  → chỉ tạo thư mục thử nghiệm một lần.
 
 ## 9. Triển khai
 
@@ -131,11 +134,10 @@ máy không có Docker và nhánh chưa được push.
 
 Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
 
-## 10. Việc bạn cần làm khi thức dậy
+## 10. Việc còn lại cho bạn
 
 1. Xem thử: `cd web && npm install && npm run wasm && npm run dev`.
-2. Nếu hài lòng: merge nhánh `chess` vào `main` và push (tôi **không** push gì cả).
-3. Bật GitHub Pages nếu muốn có bản chơi online.
+2. Bật GitHub Pages nếu muốn có bản chơi online.
 
 ## 11. Hướng phát triển tiếp
 

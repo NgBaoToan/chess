@@ -3,6 +3,7 @@
 export type Lang = 'vi' | 'en';
 
 const en = {
+  appName: 'Chess',
   appTagline: 'Chess with a Rust engine running in your browser',
   newGame: 'New game',
   undo: 'Take back',
@@ -104,6 +105,7 @@ const en = {
 export type Strings = typeof en;
 
 const vi: Strings = {
+  appName: 'Cờ Vua',
   appTagline: 'Cờ vua với engine Rust chạy ngay trong trình duyệt',
   newGame: 'Ván mới',
   undo: 'Đi lại',

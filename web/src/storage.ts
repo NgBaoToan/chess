@@ -48,6 +48,7 @@ export interface SavedGame {
   savedAt: number;
 }
 
+// The keys keep the project's former name so existing saved games still load.
 const SETTINGS_KEY = 'rustchess.settings.v1';
 const GAME_KEY = 'rustchess.game.v1';
 

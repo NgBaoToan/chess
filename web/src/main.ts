@@ -1,4 +1,4 @@
-// RustChess web application: wires the WASM rules engine, the search worker,
+// Chess web application: wires the WASM rules engine, the search worker,
 // the board view and the side panels together.
 
 import './style.css';
@@ -552,7 +552,7 @@ class App {
 
   private playerName(color: Color): string {
     const lvl = `${t('computer')} · ${t('level')} ${this.setup.level} (${s().levelNames[this.setup.level - 1]})`;
-    if (this.setup.mode === 'watch') return `RustChess · ${t('level')} ${this.setup.level}`;
+    if (this.setup.mode === 'watch') return `${t('computer')} · ${t('level')} ${this.setup.level}`;
     if (this.setup.mode === 'pvp') return `${color === 'w' ? t('white') : t('black')}`;
     return color === this.setup.human ? t('you') : lvl;
   }
@@ -656,6 +656,7 @@ class App {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.board = st.board;
     this.sounds.enabled = st.sound;
+    document.title = t('appName');
     document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
       el.textContent = (s() as unknown as Record<string, string>)[el.dataset.i18n ?? ''] ?? '';
     });
@@ -855,8 +856,8 @@ class App {
     const today = new Date();
     const date = `${today.getFullYear()}.${String(today.getMonth() + 1).padStart(2, '0')}.${String(today.getDate()).padStart(2, '0')}`;
     const tags: Record<string, string> = {
-      Event: this.setup.mode === 'ai' ? 'Game vs RustChess' : 'Casual game',
-      Site: location.host || 'RustChess',
+      Event: this.setup.mode === 'ai' ? 'Game vs computer' : 'Casual game',
+      Site: location.host || 'Chess',
       Date: date,
       White: this.pgnName('w'),
       Black: this.pgnName('b'),
@@ -871,7 +872,7 @@ class App {
 
   private pgnName(c: Color): string {
     if (this.setup.mode === 'pvp') return '?';
-    if (this.setup.mode === 'watch' || c !== this.setup.human) return `RustChess level ${this.setup.level}`;
+    if (this.setup.mode === 'watch' || c !== this.setup.human) return `Computer level ${this.setup.level}`;
     return 'Player';
   }
 
@@ -892,7 +893,7 @@ class App {
       const blob = new Blob([this.pgnText()], { type: 'application/x-chess-pgn' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `rustchess-${new Date().toISOString().slice(0, 10)}.pgn`;
+      a.download = `chess-${new Date().toISOString().slice(0, 10)}.pgn`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
@@ -949,7 +950,7 @@ class App {
 
 const app = new App();
 // Exposed for debugging and automated browser tests.
-(globalThis as unknown as { rustchess: App }).rustchess = app;
+(globalThis as unknown as { chess: App }).chess = app;
 app.init().catch((e) => {
   document.body.insertAdjacentHTML('afterbegin', `<p class="fatal">Failed to start: ${String(e?.message ?? e)}</p>`);
 });

@@ -1,4 +1,4 @@
-//! `rustchess`: a UCI chess engine built on `chess-core`.
+//! `chess`: a UCI chess engine built on `chess-core`.
 //!
 //! Works with any UCI GUI (Cute Chess, Arena, BanksiaGUI, En Croissant…).
 //! Extra commands: `d` (show board), `perft <depth>`, `eval`, `bench`.
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-const NAME: &str = "RustChess";
+const NAME: &str = "Chess";
 const DEFAULT_HASH_MB: usize = 64;
 
 fn format_score(score: i32) -> String {
@@ -265,7 +265,7 @@ fn main() {
     let mut engine = Engine::new();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if !args.is_empty() {
-        // One-shot mode, e.g. `rustchess bench` or `rustchess perft 5`.
+        // One-shot mode, e.g. `chess bench` or `chess perft 5`.
         engine.handle(&args.join(" "));
         engine.join();
         return;

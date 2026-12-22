@@ -1,4 +1,4 @@
-//! `chess-server`: serves the RustChess web app and engine API.
+//! `chess-server`: serves the chess web app and engine API.
 //!
 //! Environment variables: `HOST` (default 127.0.0.1), `PORT` (default 8080),
 //! `DIST_DIR` (default `web/dist`), `ENGINE_CONCURRENCY` (default: CPU count).
@@ -21,7 +21,7 @@ async fn main() {
 
     let addr: SocketAddr = format!("{host}:{port}").parse().expect("valid HOST/PORT");
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind address");
-    println!("RustChess server listening on http://{addr} (static files: {})", dist.display());
+    println!("Chess server listening on http://{addr} (static files: {})", dist.display());
     axum::serve(listener, router(AppState::new(concurrency), dist))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;

@@ -36,16 +36,16 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          name="rustchess-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          name="chess-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir "$name"
-          cp "target/${{ matrix.target }}/release/rustchess${{ matrix.ext }}" "$name/"
+          cp "target/${{ matrix.target }}/release/chess${{ matrix.ext }}" "$name/"
           cp "target/${{ matrix.target }}/release/chess-server${{ matrix.ext }}" "$name/"
           cp README.md LICENSE "$name/"
           if [ "${{ runner.os }}" = "Windows" ]; then 7z a "$name.zip" "$name" >/dev/null; else tar czf "$name.tar.gz" "$name"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.target }}
-          path: rustchess-*.*z*
+          path: chess-*.*z*
 
   web:
     name: Web bundle
@@ -69,11 +69,11 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           npx vitest run
-          cd dist && zip -qr "../../rustchess-web-${GITHUB_REF_NAME}.zip" .
+          cd dist && zip -qr "../../chess-web-${GITHUB_REF_NAME}.zip" .
       - uses: actions/upload-artifact@v4
         with:
           name: web
-          path: rustchess-web-*.zip
+          path: chess-web-*.zip
 
   publish:
     name: Publish release
@@ -92,4 +92,4 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "RustChess $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Chess $GITHUB_REF_NAME" --generate-notes

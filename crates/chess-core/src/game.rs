@@ -254,7 +254,7 @@ impl Game {
         };
         let mut out = String::new();
         let roster = ["Event", "Site", "Date", "Round", "White", "Black"];
-        let defaults = ["Casual game", "Rust Chess", "????.??.??", "-", "?", "?"];
+        let defaults = ["Casual game", "Chess", "????.??.??", "-", "?", "?"];
         for (k, d) in roster.iter().zip(defaults) {
             out.push_str(&format!("[{k} \"{}\"]\n", escape(self.tag(k).unwrap_or(d))));
         }

@@ -9,7 +9,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "rustchess"
+name = "chess"
 path = "src/main.rs"
 
 [dependencies]

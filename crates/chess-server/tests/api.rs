@@ -3,12 +3,20 @@ use axum::http::{Request, StatusCode};
 use chess_server::{AppState, BestMoveResponse, router};
 use http_body_util::BodyExt;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use tower::ServiceExt;
 
+/// Written once: the tests run in parallel, and rewriting a file another test is
+/// reading makes it briefly empty.
 fn dist() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rustchess-dist-{}", std::process::id()));
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(create_dist).clone()
+}
+
+fn create_dist() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("chess-dist-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
-    std::fs::write(dir.join("index.html"), "<!doctype html><title>RustChess</title>").unwrap();
+    std::fs::write(dir.join("index.html"), "<!doctype html><title>Chess test page</title>").unwrap();
     std::fs::write(dir.join("assets/app-123.js"), "console.log(1)").unwrap();
     dir
 }
@@ -77,7 +85,7 @@ async fn rejects_bad_input() {
 async fn serves_static_files_with_cache_headers() {
     let (s, h, body) = call(Request::get("/").body(Body::empty()).unwrap()).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(body.contains("RustChess"));
+    assert!(body.contains("Chess test page"));
     assert_eq!(h["cache-control"], "no-cache");
     assert!(h.contains_key("content-security-policy"));
 
@@ -88,5 +96,5 @@ async fn serves_static_files_with_cache_headers() {
     // Unknown paths fall back to the app shell.
     let (s, _, body) = call(Request::get("/some/route").body(Body::empty()).unwrap()).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(body.contains("RustChess"));
+    assert!(body.contains("Chess test page"));
 }

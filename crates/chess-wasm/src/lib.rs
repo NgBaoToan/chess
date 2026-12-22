@@ -462,8 +462,8 @@ mod tests {
     #[test]
     fn pgn_tags() {
         let g = ChessGame::new();
-        let p = g.pgn(r#"{"White":"Alice","Black":"RustChess"}"#);
+        let p = g.pgn(r#"{"White":"Alice","Black":"Computer"}"#);
         assert!(p.contains("[White \"Alice\"]"));
-        assert!(p.contains("[Black \"RustChess\"]"));
+        assert!(p.contains("[Black \"Computer\"]"));
     }
 }

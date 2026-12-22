@@ -79,12 +79,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Build
-        run: docker build -t rustchess .
+        run: docker build -t chess .
       - name: Smoke test
         run: |
-          docker run -d --name rc -p 8080:8080 rustchess
+          docker run -d --name rc -p 8080:8080 chess
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8080/ | grep -q RustChess
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<title>Cờ Vua</title>'
           curl -fsS -X POST http://127.0.0.1:8080/api/bestmove \
             -H 'content-type: application/json' \
             -d '{"fen":"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1","depth":3}' | grep -q a1a8

@@ -24,7 +24,7 @@ RUN npx tsc --noEmit && npx vitest run && npx vite build
 FROM debian:bookworm-slim
 WORKDIR /app
 COPY --from=rust /src/target/release/chess-server /app/chess-server
-COPY --from=rust /src/target/release/rustchess /app/rustchess
+COPY --from=rust /src/target/release/chess /app/chess
 COPY --from=web /src/web/dist /app/web/dist
 ENV HOST=0.0.0.0 PORT=8080 DIST_DIR=/app/web/dist
 EXPOSE 8080

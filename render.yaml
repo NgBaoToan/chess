@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: rustchess
+    name: chess
     runtime: docker
     plan: free
     healthCheckPath: /healthz

@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="RustChess: play chess against a Rust engine compiled to WebAssembly. Works offline." />
+    <meta name="description" content="Cờ Vua: play chess against a Rust engine compiled to WebAssembly. Works offline." />
     <meta name="theme-color" content="#1b1f24" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>RustChess</title>
+    <title>Cờ Vua</title>
   </head>
   <body>
     <div class="app">
@@ -15,7 +15,7 @@
         <div class="brand">
           <img src="/icon.svg" alt="" width="32" height="32" />
           <div>
-            <h1>RustChess</h1>
+            <h1 data-i18n="appName">Cờ Vua</h1>
             <p class="tagline" data-i18n="appTagline"></p>
           </div>
         </div>
@@ -179,7 +179,7 @@
     </dialog>
 
     <div class="toast" id="toast" role="alert" hidden></div>
-    <noscript>RustChess needs JavaScript and WebAssembly.</noscript>
+    <noscript>This app needs JavaScript and WebAssembly.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

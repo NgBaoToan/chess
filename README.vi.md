@@ -1,50 +1,83 @@
-# RustChess
+<div align="center">
+
+<img src="web/public/icon.svg" alt="" width="88" height="88">
+
+# Cờ Vua
+
+**Trò chơi cờ vua hoàn chỉnh với engine riêng, viết từ đầu bằng Rust.**<br>
+Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UCI, hoặc phục vụ qua HTTP API.
+
+[![CI](https://github.com/NgBaoToan/caro/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NgBaoToan/caro/actions/workflows/ci.yml)
+[![Rust 2024](https://img.shields.io/badge/Rust-2024_edition-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![WebAssembly](https://img.shields.io/badge/WebAssembly-654ff0?logo=webassembly&logoColor=white)](https://webassembly.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Giấy phép: MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
 
 [English](README.md) · **Tiếng Việt**
 
-**RustChess** là trò chơi cờ vua hoàn chỉnh kèm engine viết bằng **Rust**. Cùng một engine chạy
-**ngay trong trình duyệt dưới dạng WebAssembly** (trong Web Worker nên giao diện không bao giờ bị đơ),
-làm **engine UCI** cho các phần mềm cờ như Cute Chess hay Arena, và phía sau một **HTTP API** nhỏ.
+[Tính năng](#tính-năng) · [Chạy nhanh](#chạy-nhanh) · [Kiến trúc](#kiến-trúc) · [Engine](#engine) · [HTTP API](#http-api) · [Triển khai](#triển-khai)
 
-> Kho mã này trước đây là *CaroAI* — game cờ caro viết bằng Java. Phiên bản 2 chuyển hẳn sang cờ vua;
-> mã Java vẫn còn trong lịch sử git (commit caro cuối cùng: `89f4531`).
+</div>
 
 <p align="center">
-  <img src="docs/images/web-light.jpg" alt="Chơi với máy, giao diện sáng, mũi tên gợi ý và phân tích trực tiếp" width="62%">
-  <img src="docs/images/web-mobile.jpg" alt="Giao diện điện thoại, bàn cờ xanh dương" width="25%">
+  <img src="docs/images/light-vi.jpg" alt="Ván đấu với máy, có mũi tên gợi ý và phân tích trực tiếp" width="68%">
+  <img src="docs/images/mobile-vi.jpg" alt="Giao diện điện thoại, cầm quân Đen" width="24%">
 </p>
-<p align="center">
-  <img src="docs/images/web-dark.jpg" alt="Giao diện tối, xem lại Ván cờ bất tử; engine thấy chiếu hết sau 2 nước" width="62%">
-</p>
+
+## Điểm nổi bật
+
+- **Một engine, ba cách dùng.** Cùng một thư viện Rust chạy bản web, engine UCI và máy chủ.
+- **Chơi không cần máy chủ.** Engine chạy trong Web Worker ngay trên thiết bị; tải xong một lần là chơi được khi mất mạng.
+- **An toàn và gọn nhẹ.** Thư viện engine không phụ thuộc gói ngoài và cấm `unsafe`; tệp WASM chỉ khoảng 85 KB sau khi nén gzip.
+- **Được kiểm thử kỹ.** Bộ sinh nước đi khớp số liệu perft chuẩn, và test giao diện chạy trên chính bản WASM thật.
 
 ## Tính năng
 
-**Chơi**
-- Đấu với máy ở **10 cấp độ** (từ mới tập tới tìm kiếm toàn lực 3 giây), cầm Trắng, Đen hoặc ngẫu nhiên.
-- **Hai người** trên cùng một máy, hoặc **xem máy tự đấu với máy**.
-- **Đồng hồ** tùy chọn (1+0 đến 30+0, có cộng giờ), xử lý hết giờ đúng luật (chỉ còn vua thì không thể thắng do đối phương hết giờ).
-- Bắt đầu từ **bất kỳ thế cờ nào** (FEN).
+| Nhóm | Chi tiết |
+|---|---|
+| **Chế độ chơi** | Đấu với máy (10 cấp độ), hai người trên một thiết bị, hoặc xem máy đấu với máy |
+| **Luật cờ** | Nhập thành, bắt tốt qua đường, phong cấp, hết nước đi, lặp lại ba lần, luật 50 nước, không đủ quân chiếu hết |
+| **Đồng hồ** | Bảy mức thời gian từ 1+0 đến 30+0, một số mức có cộng giờ, hoặc không giới hạn |
+| **Phân tích** | Thanh đánh giá, biến tốt nhất cập nhật trực tiếp, mũi tên gợi ý, khoảng 90 khai cuộc có tên (mã ECO) |
+| **Xem lại ván** | Bấm vào nước bất kỳ để xem lại; dùng chuột phải để vẽ mũi tên và khoanh ô |
+| **Nhập / xuất** | PGN và FEN, cả hai chiều |
+| **Giao diện** | Kéo-thả hoặc bấm để đi, nền sáng và tối, bốn màu bàn cờ, âm thanh, bố cục cho điện thoại |
+| **Tiện ích** | Tiếng Việt và tiếng Anh, tự động lưu ván, cài được như ứng dụng (PWA), chơi ngoại tuyến |
 
-**Luật** — đầy đủ: nhập thành, bắt tốt qua đường, phong cấp (cả phong dưới Hậu), chiếu/chiếu hết, hết nước đi (pat),
-**lặp lại ba lần**, **luật 50 nước**, **không đủ quân chiếu hết**. Cầu hòa và xin thua.
+<p align="center">
+  <img src="docs/images/dark-vi.jpg" alt="Nền tối, xem lại Ván cờ bất tử: engine đã thấy chiếu hết sau 2 nước" width="72%">
+</p>
 
-**Phân tích**
-- **Thanh đánh giá** và dòng phân tích trực tiếp của engine (độ sâu, điểm, biến chính dạng SAN).
-- **Gợi ý** dạng mũi tên; chuột phải để tự vẽ mũi tên và khoanh ô.
-- Biên bản nước đi có **xem lại** (bấm vào nước, ← → Home End), tên khai cuộc (**mã ECO**) cho khoảng 90 thế phổ biến.
-- **Nhập/xuất PGN** (chịu được chú thích, nhánh biến, NAG) và **FEN**.
+<details>
+<summary><b>Phím tắt</b></summary>
 
-**Giao diện**
-- Bấm-để-đi và **kéo-thả** (chuột, bút, cảm ứng), chấm nước đi hợp lệ, tô nước vừa đi và ô vua bị chiếu, hiệu ứng mượt, bảng chọn phong cấp.
-- Giao diện sáng/tối/theo hệ thống, 4 màu bàn cờ, **bộ quân SVG tự vẽ**, âm thanh tổng hợp bằng Web Audio (không cần tệp âm thanh).
-- **Tiếng Việt và tiếng Anh**, phím tắt, nhãn cho trình đọc màn hình.
-- **Tự lưu**: tải lại trang là ván cờ (và đồng hồ) quay lại.
-- **PWA cài được** và **chơi ngoại tuyến**.
+| Phím | Chức năng |
+|---|---|
+| <kbd>←</kbd> <kbd>→</kbd> | Nước trước / nước sau |
+| <kbd>Home</kbd> <kbd>End</kbd> | Về đầu ván / thế cờ mới nhất |
+| <kbd>H</kbd> | Gợi ý |
+| <kbd>F</kbd> | Lật bàn cờ |
+| <kbd>N</kbd> | Ván mới |
+| <kbd>Ctrl</kbd> + <kbd>Z</kbd> | Đi lại |
+
+</details>
 
 ## Chạy nhanh
 
-Cần: [Rust](https://rustup.rs) (stable) có target `wasm32-unknown-unknown`,
-[`wasm-bindgen-cli`](https://crates.io/crates/wasm-bindgen-cli) **0.2.130**, và Node.js 20.19 trở lên.
+### Bằng Docker
+
+```sh
+git clone https://github.com/NgBaoToan/caro.git
+cd caro
+docker build -t chess .
+docker run --rm -p 8080:8080 chess
+```
+
+Mở <http://localhost:8080>.
+
+### Từ mã nguồn
+
+Cần [Rust](https://rustup.rs) (bản stable) và [Node.js](https://nodejs.org) 20.19 trở lên.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -52,79 +85,167 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
 cd web
 npm install
-npm run dev        # biên dịch engine sang WASM rồi mở http://localhost:5173
-npm run build      # bản production trong web/dist
+npm run dev
 ```
 
-Chạy bản production bằng server Rust (kèm API engine):
+Mở <http://localhost:5173>. Lệnh `npm run dev` sẽ biên dịch engine sang WebAssembly trước.
+Nếu dùng Windows, xem thêm [hướng dẫn cài đặt chi tiết](docs/SETUP.vi.md).
+
+<details>
+<summary><b>Bản production và máy chủ Rust</b></summary>
 
 ```sh
-cargo run --release -p chess-server     # http://127.0.0.1:8080  (biến môi trường HOST, PORT, DIST_DIR)
+cd web && npm run build && cd ..
+cargo run --release -p chess-server
 ```
 
-Dùng engine trong phần mềm cờ, hoặc từ dòng lệnh:
+Máy chủ chạy tại <http://127.0.0.1:8080> và đọc các biến môi trường sau:
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Địa chỉ lắng nghe |
+| `PORT` | `8080` | Cổng |
+| `DIST_DIR` | `web/dist` | Thư mục chứa bản web đã build |
+| `ENGINE_CONCURRENCY` | số nhân CPU | Số lượt tính nước đi được chạy cùng lúc |
+
+</details>
+
+<details>
+<summary><b>Engine UCI cho phần mềm cờ</b></summary>
 
 ```sh
-cargo build --release -p chess-uci      # → target/release/rustchess(.exe)
-./target/release/rustchess bench
-./target/release/rustchess perft 6
+cargo build --release -p chess-uci
 ```
 
-Hoặc dùng Docker (không cần cài Rust/Node):
+Thêm `target/release/chess` (trên Windows là `chess.exe`) làm engine UCI trong Cute Chess, Arena hoặc phần mềm khác.
+Chương trình cũng có sẵn công cụ dòng lệnh:
 
 ```sh
-docker build -t rustchess .
-docker run --rm -p 8080:8080 rustchess
+./target/release/chess bench
+./target/release/chess perft 6
 ```
 
-Trên Windows, xem thêm [hướng dẫn cài đặt chi tiết](docs/SETUP.vi.md).
+</details>
 
 ## Kiến trúc
 
-```
-crates/
-├── chess-core     # engine: không phụ thuộc thư viện nào, chạy native và WASM
-├── chess-uci      # chương trình engine UCI `rustchess` (lệnh perft, bench, eval)
-├── chess-wasm     # API wasm-bindgen: ChessGame (luật) + think() (tìm nước)
-└── chess-server   # axum: phục vụ web tĩnh + /api/bestmove + /healthz
-web/                # giao diện Vite + TypeScript (không dùng framework UI)
+```mermaid
+flowchart LR
+    core["<b>chess-core</b><br/>luật cờ, tìm kiếm, đánh giá"]
+    core --> wasm["<b>chess-wasm</b><br/>cầu nối WebAssembly"]
+    core --> uci["<b>chess-uci</b><br/>engine UCI"]
+    core --> server["<b>chess-server</b><br/>máy chủ HTTP"]
+    wasm --> web["<b>web</b><br/>giao diện TypeScript"]
+    uci --> gui["Phần mềm cờ"]
+    server --> api["Ứng dụng gọi API"]
 ```
 
-**Luật cờ chỉ nằm ở Rust.** Trình duyệt hỏi `ChessGame` (WASM) danh sách nước hợp lệ, SAN, trạng thái ván
-và PGN; giao diện dựng lại ván từ danh sách nước đi nên không bao giờ lệch với luật.
+| Đường dẫn | Vai trò | Công nghệ |
+|---|---|---|
+| [`crates/chess-core`](crates/chess-core) | Luật cờ, ký hiệu, khai cuộc, tìm kiếm và đánh giá | Rust, không phụ thuộc gói ngoài |
+| [`crates/chess-wasm`](crates/chess-wasm) | Cầu nối cho trình duyệt | wasm-bindgen |
+| [`crates/chess-uci`](crates/chess-uci) | Engine UCI dòng lệnh | Rust |
+| [`crates/chess-server`](crates/chess-server) | Phục vụ web tĩnh và API tìm nước đi | axum, tokio |
+| [`web`](web) | Giao diện người dùng | TypeScript, Vite, không dùng framework UI |
+
+Luật cờ chỉ nằm ở phần Rust. Giao diện hỏi mô-đun WASM về nước đi hợp lệ, ký hiệu và trạng thái ván cờ,
+nên không thể hiểu luật khác với engine.
 
 ## Engine
 
-- **Bàn cờ:** bitboard + mảng ô; tấn công của quân trượt tính từ bảng tia dựng lúc biên dịch (không cần khởi tạo khi chạy — hợp với WASM).
-- **Sinh nước đi:** kiểm chứng bằng bộ **perft** chuẩn (thế ban đầu, *Kiwipete*, thế 3–6). Khoảng **26 triệu nút/giây** khi chạy perft.
-- **Tìm kiếm:** đào sâu dần, **PVS** với **cửa sổ khát vọng**, **bảng chuyển vị** (băm Zobrist), **null-move**, **LMR**,
-  reverse futility / futility / late-move pruning, gia hạn khi bị chiếu, nước sát thủ (killer) và bảng lịch sử,
-  **SEE** để sắp xếp và cắt tỉa, **tìm kiếm tĩnh** (quiescence). Phát hiện lặp nước và luật 50 nước ngay trong tìm kiếm.
-- **Đánh giá:** bảng vị trí quân **PeSTO** pha trộn trung cuộc/tàn cuộc, độ cơ động, cặp tượng, tốt thông/cô lập/chồng,
-  xe ở cột mở, che chắn vua, hệ số dồn vua khi thắng thế, giảm điểm thế tàn cuộc dễ hòa.
-- **Cấp 1–6** chấm mọi nước bằng tìm kiếm nông rồi cộng nhiễu ngẫu nhiên (nhưng không bao giờ bỏ lỡ nước chiếu hết bắt buộc);
-  **cấp 7–10** tìm kiếm toàn lực trong 0,25–3 giây.
+| Thành phần | Kỹ thuật |
+|---|---|
+| **Bàn cờ** | Bitboard, bảng tấn công dựng sẵn lúc biên dịch, băm Zobrist |
+| **Tìm kiếm** | Đào sâu dần, principal variation search, cửa sổ khát vọng, bảng chuyển vị, tìm kiếm tĩnh (quiescence) |
+| **Cắt tỉa** | Null move, late move reductions, futility và reverse futility, đánh giá trao đổi quân (SEE) |
+| **Sắp xếp nước đi** | Nước từ bảng băm, nước ăn quân theo giá trị trao đổi, killer move, bảng lịch sử |
+| **Đánh giá** | Bảng PeSTO chuyển dần từ trung cuộc sang tàn cuộc, độ cơ động, cấu trúc tốt, cặp tượng, cột mở, an toàn vua |
 
-## Kiểm thử
+### Hiệu năng
+
+Đo trên laptop phát triển (Windows 11, một luồng). Kết quả trên máy khác sẽ khác.
+
+| Phép đo | Kết quả |
+|---|---:|
+| Sinh nước đi (perft 6, 119.060.324 thế cờ) | khoảng 26 triệu/giây |
+| Tìm kiếm, bản native | 1,2–1,4 triệu nút/giây |
+| Tìm kiếm, trong trình duyệt | khoảng 0,9 triệu nút/giây |
+
+### Cấp độ
+
+Cấp 1–6 chỉ tính trước vài nước và có thêm yếu tố ngẫu nhiên. Cấp 7–10 tính hết sức trong 0,25 đến 3 giây
+mỗi nước. Trong các trận đấu ngắn với khai cuộc ngẫu nhiên, cấp cao hơn thắng tất cả các ván:
+
+| Cặp đấu | Tỉ số |
+|---|:---:|
+| Cấp 3 – cấp 1 | 10–0 |
+| Cấp 5 – cấp 3 | 10–0 |
+| Cấp 7 – cấp 5 | 10–0 |
+| Cấp 8 – cấp 6 | 8–0 |
+
+Có thể chạy lại bằng `cargo run --release -p chess-core --example levels -- 1 3 10`.
+Engine chưa được đo Elo.
+
+## HTTP API
 
 ```sh
-cargo test --workspace --release   # 59 test Rust: perft, chiến thuật, PGN, API …
-cd web && npx vitest run           # 39 test giao diện, có test chạy thẳng bản WASM thật
+curl -X POST http://127.0.0.1:8080/api/bestmove \
+  -H 'content-type: application/json' \
+  -d '{"moves":["e2e4","e7e5","g1f3"],"movetime_ms":300}'
 ```
 
-GitHub Actions chạy tất cả những thứ trên cùng `cargo fmt --check`, `cargo clippy -D warnings`, kiểm tra kiểu TypeScript,
-build production và chạy thử Docker ở mỗi lần push.
+| Trường | Kiểu | Mô tả |
+|---|---|---|
+| `fen` | string | Thế cờ ban đầu; bỏ trống là thế cờ chuẩn |
+| `moves` | string[] | Các nước đã đi, theo ký hiệu UCI |
+| `movetime_ms` | number | Thời gian suy nghĩ, tối đa 3000 |
+| `depth` | number | Độ sâu tìm kiếm, tối đa 20 |
+| `level` | number | Cấp độ chơi, 1–10 |
+| `seed` | number | Giúp yếu tố ngẫu nhiên của các cấp thấp lặp lại được |
+
+Kết quả gồm `bestmove`, `san`, `score_cp`, `mate` và `depth`. Máy chủ trả về `503` khi mọi lượt tính đều đang bận.
+Dùng `GET /healthz` để kiểm tra máy chủ còn hoạt động.
+
+## Phát triển
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --release
+
+cd web
+npm run typecheck
+npm test
+```
+
+GitHub Actions chạy các bước kiểm tra này mỗi khi push lên `main`, sau đó build Docker và thử xem máy chủ có phản hồi không.
 
 ## Triển khai
 
-- **GitHub Pages:** workflow `Deploy web app to GitHub Pages` tự đăng `web/dist` mỗi khi push lên `main`
-  (bật một lần trong *Settings → Pages → Source: GitHub Actions*).
-- **Docker / Render:** `Dockerfile` build toàn bộ và chạy `chess-server`; `render.yaml` là blueprint Render có kiểm tra `/healthz`.
-- **Phát hành:** đẩy tag dạng `v2.0.0` sẽ build engine UCI + server cho Linux, Windows, macOS và gói web, rồi đính kèm vào GitHub Release.
+| Nơi chạy | Cách làm |
+|---|---|
+| **GitHub Pages** | Chọn *Settings → Pages → Source: GitHub Actions* một lần. Sau đó mỗi lần push lên `main` sẽ tự đăng bản mới |
+| **Render** | Tạo Blueprint từ [`render.yaml`](render.yaml) |
+| **Dịch vụ chạy container** | Dùng [`Dockerfile`](Dockerfile); container lắng nghe cổng 8080 |
+| **GitHub Releases** | Đẩy tag như `v2.0.0` để build bản chạy cho Linux, Windows, macOS và gói web |
 
-Nhật ký công việc chi tiết của lần chuyển đổi này: [WORKLOG.md](WORKLOG.md).
+## Kế hoạch
+
+- [ ] Tìm kiếm đa luồng trong trình duyệt
+- [ ] Hàm đánh giá NNUE huấn luyện từ các ván tự đấu
+- [ ] Chơi trực tuyến giữa hai thiết bị
+- [ ] Câu đố và Chess960
+- [ ] Ứng dụng desktop
+
+## Lịch sử
+
+Kho mã này khởi đầu là *CaroAI*, một game cờ caro viết bằng Java. Phiên bản 2 thay hoàn toàn bằng cờ vua;
+mã cũ vẫn còn trong lịch sử git đến commit `89f4531`. Quá trình chuyển đổi được ghi trong
+[nhật ký công việc](WORKLOG.md).
 
 ## Giấy phép
 
-[MIT](LICENSE) © Nguyễn Bảo Toàn ([@NgBaoToan](https://github.com/NgBaoToan)).
-Giá trị bảng PeSTO của Ronald Friederich (công bố trên Chess Programming Wiki). Bộ quân cờ và biểu tượng được vẽ riêng cho dự án.
+Phát hành theo [giấy phép MIT](LICENSE) © Nguyễn Bảo Toàn ([@NgBaoToan](https://github.com/NgBaoToan)).
+
+Bộ quân cờ và biểu tượng được vẽ riêng cho dự án. Bảng đánh giá PeSTO là của Ronald Friederich,
+công bố trên Chess Programming Wiki.

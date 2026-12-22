@@ -154,7 +154,7 @@ pub fn compute(game: &Game, req: &BestMoveRequest) -> BestMoveResponse {
 }
 
 async fn version() -> Json<serde_json::Value> {
-    Json(serde_json::json!({ "name": "RustChess", "version": env!("CARGO_PKG_VERSION") }))
+    Json(serde_json::json!({ "name": "Chess", "version": env!("CARGO_PKG_VERSION") }))
 }
 
 /// Long-lived caching for content-hashed assets, revalidation for everything
