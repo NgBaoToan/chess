@@ -4,6 +4,7 @@
 import type { FinishedGame } from './account';
 import type { GameMode, Outcome } from './types';
 import type { Lang } from './i18n';
+import { mergeProgress, sanitizeProgress, type Progress } from './training';
 
 export type ThemeSetting = 'light' | 'dark' | 'system';
 export type BoardTheme = 'wood' | 'green' | 'blue' | 'slate';
@@ -28,8 +29,12 @@ export interface TimeControl {
   inc: number;
 }
 
+/** Special games against the computer: with a coach, one position to solve, or a challenge level. */
+export type GameKind = 'normal' | 'coach' | 'drill' | 'challenge';
+
 export interface GameSetup {
   mode: GameMode;
+  kind: GameKind;
   /** Colour the human plays in 'ai' mode. */
   human: 'w' | 'b';
   level: number;
@@ -71,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export const DEFAULT_SETUP: GameSetup = {
   mode: 'ai',
+  kind: 'normal',
   human: 'w',
   level: 4,
   time: { base: 0, inc: 0 },
@@ -125,8 +131,10 @@ export function sanitizeSetup(raw: unknown): GameSetup {
   const time = isObj(r.time) ? r.time : {};
   const num = (v: unknown, lo: number, hi: number, dv: number) =>
     typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : dv;
+  const mode = oneOf(r.mode, ['ai', 'pvp', 'watch'] as const, d.mode);
   return {
-    mode: oneOf(r.mode, ['ai', 'pvp', 'watch'] as const, d.mode),
+    mode,
+    kind: mode === 'ai' ? oneOf(r.kind, ['normal', 'coach', 'drill', 'challenge'] as const, d.kind) : 'normal',
     human: oneOf(r.human, ['w', 'b'] as const, d.human),
     level: num(r.level, 1, 10, d.level),
     time: { base: num(time.base, 0, 7200, 0), inc: num(time.inc, 0, 180, 0) },
@@ -231,6 +239,7 @@ export function saveLastSetup(setup: GameSetup): void {
 
 const OWNER_KEY = 'rustchess.owner.v1';
 const OUTBOX_KEY = 'rustchess.outbox.v1';
+const PROGRESS_KEY = 'rustchess.progress.v1';
 
 /** Whose data this browser holds: a user name, "" after signing out, null if accounts were never used here. */
 export function loadOwner(): string | null {
@@ -252,9 +261,18 @@ export function saveOutbox(games: FinishedGame[]): void {
   writeJson(OUTBOX_KEY, games.slice(-50));
 }
 
+/** Challenge stars and mistakes to practise. */
+export function loadProgress(): Progress {
+  return sanitizeProgress(readJson(PROGRESS_KEY));
+}
+
+export function saveProgress(p: Progress): void {
+  writeJson(PROGRESS_KEY, p);
+}
+
 /** Removes one user's games from a shared browser. Settings such as the language stay. */
 export function clearUserData(): void {
-  for (const key of [GAME_KEY, LAST_SETUP_KEY, OUTBOX_KEY]) {
+  for (const key of [GAME_KEY, LAST_SETUP_KEY, OUTBOX_KEY, PROGRESS_KEY]) {
     try {
       store()?.removeItem(key);
     } catch {
@@ -268,6 +286,7 @@ export interface SyncedState {
   settings: Settings;
   setup: GameSetup;
   game: SavedGame | null;
+  progress: Progress;
 }
 
 /** Brings this browser up to date with the account. A game that is newer here is kept. */
@@ -275,6 +294,7 @@ export function mergeState(raw: unknown): void {
   if (!isObj(raw)) return;
   if (isObj(raw.settings)) saveSettings(sanitizeSettings(raw.settings));
   if (isObj(raw.setup)) saveLastSetup(sanitizeSetup(raw.setup));
+  saveProgress(mergeProgress(loadProgress(), sanitizeProgress(raw.progress)));
   const remote = sanitizeSavedGame(raw.game);
   const local = loadGame();
   if (remote && (!local || remote.savedAt > local.savedAt)) saveGame(remote);

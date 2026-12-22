@@ -25,6 +25,24 @@ import {
 } from './review';
 import { Sounds } from './sound';
 import {
+  ENDGAMES,
+  FAST_MOVES,
+  FEW_ERRORS,
+  LEVELS,
+  addDrills,
+  challengeColor,
+  challengeStars,
+  isUnlocked,
+  mergeProgress,
+  nextDrill,
+  sanitizeProgress,
+  solveDrill,
+  starText,
+  withStars,
+  type Drill,
+  type Progress,
+} from './training';
+import {
   DEFAULT_SETUP,
   TIME_CONTROLS,
   clearGame,
@@ -32,6 +50,7 @@ import {
   loadGame,
   loadLastSetup,
   loadOutbox,
+  loadProgress,
   loadOwner,
   loadSettings,
   mergeState,
@@ -41,6 +60,7 @@ import {
   saveLastSetup,
   saveOutbox,
   saveOwner,
+  saveProgress,
   saveSettings,
   type BoardTheme,
   type GameSetup,
@@ -56,6 +76,15 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const REVIEW_MS = 150;
 /** Second look at a position whose evaluation dropped right after it. */
 const REVIEW_DEEP_MS = 900;
+
+/** The coach's thinking time per position. */
+const COACH_MS = 600;
+
+/** Evaluation of a position where the rules have decided the game. */
+function decidedEval(end: Outcome): PlyEval {
+  const score = end.winner === 'white' ? DECIDED : end.winner === 'black' ? -DECIDED : 0;
+  return { score, mate: null, best: null, bestSan: null };
+}
 
 interface Review {
   evals: (PlyEval | null)[];
@@ -107,6 +136,13 @@ class App {
   /** The account's copy has been read, so writing cannot lose a newer game from another device. */
   private merged = false;
   private sendingGames = false;
+  /** Practice: judges the user's moves while the computer waits. */
+  private coach = new EngineClient();
+  private before: { fen: string; eval: Promise<PlyEval> } | null = null;
+  private judging = false;
+  private verdict: { move: string; mark: Judgement | null; best: string | null } | null = null;
+  /** The answer to this drill was shown, so finding it does not count. */
+  private helped = false;
 
   board: BoardView;
   sounds = new Sounds();
@@ -350,13 +386,20 @@ class App {
   private async pushState(leaving = false): Promise<void> {
     clearTimeout(this.syncTimer);
     this.syncTimer = 0;
-    const state: SyncedState = { settings: this.settings, setup: loadLastSetup(), game: loadGame() };
+    const state: SyncedState = { settings: this.settings, setup: loadLastSetup(), game: loadGame(), progress: loadProgress() };
     try {
-      if (!this.merged) {
-        if (leaving) return;
-        const remote = sanitizeSavedGame(((await account.fetchState()) as Partial<SyncedState> | null)?.game);
-        if (remote && remote.savedAt > (state.game?.savedAt ?? 0)) state.game = remote;
-        this.merged = true;
+      if (!this.merged && leaving) return;
+      if (!leaving) {
+        const remote = (await account.fetchState()) as Partial<SyncedState> | null;
+        if (!this.merged) {
+          const game = sanitizeSavedGame(remote?.game);
+          if (game && game.savedAt > (state.game?.savedAt ?? 0)) state.game = game;
+          this.merged = true;
+        }
+        // Another device may have earned stars since the last look.
+        state.progress = mergeProgress(loadProgress(), sanitizeProgress(remote?.progress));
+        if (this.closing) return;
+        saveProgress(state.progress);
       }
       await account.putState(state, leaving);
     } catch (e) {
@@ -455,7 +498,7 @@ class App {
           result: g.result as Outcome['result'],
         }
       : null;
-    const setup: GameSetup = { ...this.setup, mode: g.mode, human: g.human, level: g.level, time: { base: 0, inc: 0 }, startFen: g.start_fen };
+    const setup: GameSetup = { ...this.setup, mode: g.mode, kind: 'normal', human: g.human, level: g.level, time: { base: 0, inc: 0 }, startFen: g.start_fen };
     this.startGame(setup, g.moves, null, forced, undefined, g.id);
     void this.analyse();
   }
@@ -498,6 +541,7 @@ class App {
     flipped?: boolean,
     id = newId(),
   ): void {
+    if (setup.kind === 'drill') moves = []; // a drill always starts at its position
     const startFen = setup.startFen.trim() || START_FEN;
     const game = buildGame(startFen, moves); // throws on illegal input
     this.player.cancel();
@@ -505,6 +549,8 @@ class App {
     this.player.reset();
     this.gameId = id;
     this.clearReview();
+    this.clearVerdict();
+    this.helped = false;
     this.revealLine = false;
     this.game?.free();
     this.game = game;
@@ -574,12 +620,13 @@ class App {
       this.resultShownFor = this.resultKey();
       this.clock?.pause();
       $<HTMLDialogElement>('dlg-confirm').close();
-      if (!this.quietResult) {
+      if (!this.quietResult && this.setup.kind !== 'drill') {
         this.sounds.play('end');
         this.recordGame();
         void this.analyse(); // the review is ready, or on its way, when the result closes
         setTimeout(() => this.showResult(), 450);
       }
+      this.settleChallenge();
     }
     this.quietResult = false;
   }
@@ -617,6 +664,7 @@ class App {
     const move = this.live.legal.find((m) => m.uci === uci);
     if (!move) return;
     const mover = this.live.turn === 'w' ? 0 : 1;
+    const judged = this.coaching && this.humanToMove();
     this.clearReview();
     this.game.play(uci);
     this.moves.push(uci);
@@ -625,7 +673,10 @@ class App {
     this.board.clearAnnotations();
     if (this.clock && this.moves.length > 2) this.clock.press(mover);
     this.generation++;
+    // A move that ends a coached game needs no comment; a drill always gets one.
+    this.judging = judged && (this.setup.kind === 'drill' || readState(this.game).outcome.code === 'ongoing');
     this.refresh(this.settings.animation);
+    if (this.judging) void this.judgeMove(uci);
     $('announce').textContent = t('played', { color: mover === 0 ? t('white') : t('black'), move: move.san });
     this.playMoveSound(move.san, move.capture, move.castle, move.promotion !== null);
   }
@@ -643,7 +694,7 @@ class App {
     const gen = this.generation;
     // Live analysis of the position on the board.
     const fen = this.view.fen;
-    if (this.settings.evalBar && this.view.outcome.code === 'ongoing' && !(this.forced && this.isLive)) {
+    if (this.settings.evalBar && !this.noHelp && this.view.outcome.code === 'ongoing' && !(this.forced && this.isLive)) {
       if (this.analysisFen !== fen) {
         this.analysisFen = fen;
         this.analysis = null;
@@ -663,7 +714,15 @@ class App {
       this.analysis = null;
     }
 
+    // The coach looks at the position while the user is still thinking.
+    if (this.coaching && this.isLive && !this.over && this.humanToMove() && this.before?.fen !== this.live.fen) {
+      const look = this.evaluate(this.moves, COACH_MS);
+      look.catch(() => {});
+      this.before = { fen: this.live.fen, eval: look };
+    }
+
     // Engine move.
+    if (this.judging || this.verdict || this.setup.kind === 'drill') return;
     if (!this.isLive || this.over || this.humanToMove() || this.aiThinking) return;
     this.aiThinking = true;
     this.aiInfo = null;
@@ -714,7 +773,8 @@ class App {
   }
 
   takeBack(): void {
-    if (this.moves.length === 0) return;
+    if (this.moves.length === 0 || this.setup.kind === 'challenge') return;
+    this.clearVerdict();
     this.player.cancel();
     this.aiThinking = false;
     let n = 1;
@@ -743,7 +803,7 @@ class App {
   }
 
   async hint(): Promise<void> {
-    if (!this.isLive || this.over || !this.humanToMove()) return;
+    if (!this.isLive || this.over || !this.humanToMove() || this.noHelp) return;
     const gen = this.generation;
     $('btn-hint').classList.add('busy');
     const helper = new EngineClient();
@@ -768,7 +828,7 @@ class App {
   }
 
   async resign(): Promise<void> {
-    if (this.over || this.moves.length === 0) return;
+    if (this.over || this.moves.length === 0 || this.setup.kind === 'drill') return;
     if (!(await this.confirm(t('resignConfirm'), t('resignNote'), t('resign'))) || this.over) return;
     const loser: Color = this.setup.mode === 'ai' ? this.setup.human : this.live.turn;
     const winner = loser === 'w' ? 'black' : 'white';
@@ -805,6 +865,196 @@ class App {
 
   rematch(): void {
     this.startGame(this.setup, [], null, null, this.flipped);
+  }
+
+  // ------------------------------------------------- practice and challenge
+
+  private get coaching(): boolean {
+    return this.setup.kind === 'coach' || this.setup.kind === 'drill';
+  }
+
+  /** Drills and running challenges are played without any help from the engine. */
+  private get noHelp(): boolean {
+    return this.setup.kind === 'drill' || (this.setup.kind === 'challenge' && !this.over);
+  }
+
+  private clearVerdict(): void {
+    this.judging = false;
+    this.verdict = null;
+  }
+
+  private updateProgress(p: Progress): void {
+    saveProgress(p);
+    this.sync();
+  }
+
+  private async evaluate(moves: string[], movetimeMs: number): Promise<PlyEval> {
+    const { startFen } = this.live;
+    const r = await this.coach.think({ startFen, moves: [...moves], level: 10, movetimeMs, seed: 1, useBook: false });
+    return { score: r.score, mate: r.mate, best: r.best, bestSan: r.san };
+  }
+
+  /** Compares the position before and after the user's move, and speaks up if it was a mistake. */
+  private async judgeMove(uci: string): Promise<void> {
+    const gen = this.generation;
+    const { outcome, history } = this.live;
+    const moves = [...this.moves];
+    const { color, san } = history[history.length - 1];
+    const before = this.before;
+    try {
+      if (!before) throw new CancelledError();
+      let a = await before.eval;
+      if (gen !== this.generation) return;
+      const b = outcome.code === 'ongoing' ? await this.evaluate(moves, COACH_MS) : decidedEval(outcome);
+      if (gen !== this.generation) return;
+      if (lostChance(a, b, color === 'white') >= NOTABLE_LOSS) {
+        // Look longer before blaming the user, as in the review.
+        a = await this.evaluate(moves.slice(0, -1), REVIEW_DEEP_MS);
+        if (gen !== this.generation) return;
+        before.eval = Promise.resolve(a);
+      }
+      const mark = judge(a, b, color === 'white', uci);
+      const drill = this.setup.kind === 'drill';
+      if (drill || mark === 'mistake' || mark === 'blunder') this.verdict = { move: san, mark, best: a.best };
+      if (drill && !mark && !this.helped) this.updateProgress(solveDrill(loadProgress(), this.live.startFen));
+    } catch (e) {
+      if (gen !== this.generation) return;
+      this.before = null;
+      if (!(e instanceof CancelledError)) this.toast(t('engineError', { e: String((e as Error)?.message ?? e) }));
+    }
+    this.judging = false;
+    this.render(false);
+    this.scheduleEngine();
+  }
+
+  /** Takes the mistake back and points out the better move. */
+  private showBetter(): void {
+    const best = this.verdict?.best;
+    this.helped = true;
+    this.takeBack();
+    if (!best) return;
+    this.hintArrow = { from: best.slice(0, 2), to: best.slice(2, 4), kind: 'hint' };
+    this.render(false);
+  }
+
+  private startDrill(drill: Drill | null): void {
+    if (!drill) return;
+    const human = drill.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+    this.startGame({ ...DEFAULT_SETUP, kind: 'drill', human, startFen: drill.fen }, []);
+  }
+
+  private startChallenge(level: number): void {
+    this.startGame({ ...DEFAULT_SETUP, kind: 'challenge', level, human: challengeColor(level) }, []);
+  }
+
+  /** Remembers the user's mistakes from a reviewed game as positions to practise. */
+  private collectDrills(rv: Review): void {
+    if (this.setup.mode !== 'ai' || this.setup.kind === 'drill' || !this.over) return;
+    const { history, startFen } = this.live;
+    const mine = this.setup.human === 'w' ? 'white' : 'black';
+    const found = rv.marks.flatMap((m, k): Drill[] => {
+      const e = rv.evals[k];
+      if ((m !== 'mistake' && m !== 'blunder') || history[k].color !== mine || !e?.best || !e.bestSan) return [];
+      const fen = k === 0 ? startFen : history[k - 1].fen;
+      return [{ fen, game: this.gameId, played: history[k].san, best: e.best, bestSan: e.bestSan, solved: false, at: Date.now() }];
+    });
+    if (found.length > 0) this.updateProgress(addDrills(loadProgress(), found));
+  }
+
+  private challengeResult(): { won: boolean; fast: boolean; errors: number | null; stars: number } {
+    const mine = this.setup.human === 'w' ? 'white' : 'black';
+    const won = this.outcome.winner === mine;
+    const moves = this.live.history.filter((h) => h.color === mine).length;
+    const sums = this.review?.done ? tally(this.review.marks, this.live.history.map((h) => h.color))[mine] : null;
+    const errors = sums && sums.mistake + sums.blunder;
+    return { won, fast: moves <= FAST_MOVES, errors, stars: challengeStars(won, moves, errors) };
+  }
+
+  /** Saves the stars of a finished challenge: at once for the win, again when the review has counted the mistakes. */
+  private settleChallenge(): void {
+    if (this.setup.kind !== 'challenge' || !this.over) return;
+    const { stars } = this.challengeResult();
+    const old = loadProgress();
+    if (stars > old.stars[this.setup.level - 1]) this.updateProgress(withStars(old, this.setup.level, stars));
+    this.renderTraining();
+  }
+
+  private challengeText(): string {
+    const n = this.setup.level;
+    const r = this.challengeResult();
+    if (!r.won) return t('challengeLost', { n });
+    const line = (ok: boolean, what: string) => `${ok ? '★' : '☆'} ${what}`;
+    const clean = r.errors !== null ? line(r.errors <= FEW_ERRORS, t('challengeClean')) : this.review ? `☆ ${t('challengeWait')}` : '';
+    // Without a review the mistakes are unknown, but an earlier one may have been counted.
+    const stars = r.errors === null && !this.review ? Math.max(r.stars, loadProgress().stars[n - 1]) : r.stars;
+    return [t('challengeWon', { n, stars: starText(stars) }), line(r.fast, t('challengeFast')), clean].filter(Boolean).join('\n');
+  }
+
+  /** The panel in which the coach speaks, drills are set and challenges are scored. */
+  private renderTraining(): void {
+    const { kind, level } = this.setup;
+    const v = this.verdict;
+    const label = v ? `${v.move}${v.mark ? GLYPH[v.mark] : ''}` : '';
+    let text = '';
+    let actions: [string, () => void][] = [];
+    if (this.judging) text = t('coachChecking');
+    else if (kind === 'coach' && v?.mark && !this.over) {
+      text = t('coachMistake', { move: label, mark: `(${s().judgement[v.mark].toLowerCase()})` });
+      actions = [
+        [t('takeBack'), () => this.takeBack()],
+        [t('showBetter'), () => this.showBetter()],
+        [
+          t('playOn'),
+          () => {
+            this.clearVerdict();
+            this.setView(this.moves.length);
+            this.render(false);
+            this.scheduleEngine();
+          },
+        ],
+      ];
+    } else if (kind === 'drill') {
+      const progress = loadProgress();
+      const drill = progress.drills.find((d) => d.fen === this.live.startFen);
+      const next = nextDrill(progress, this.live.startFen);
+      if (!v) text = drill ? t('drillTask', { move: drill.played }) : t('drillTaskPlain');
+      else if (v.mark) {
+        text = t('drillWrong', { move: label });
+        actions = [
+          [t('tryAgain'), () => this.takeBack()],
+          [t('showAnswer'), () => this.showBetter()],
+        ];
+      } else {
+        text = this.helped ? t('drillShown') : t('drillRight', { move: label });
+        actions = [next ? [t('nextPosition'), () => this.startDrill(next)] : [t('finish'), () => this.openNewGame('practice')]];
+      }
+    } else if (kind === 'challenge') {
+      text = this.over ? this.challengeText() : t('challengeStatus', { n: level });
+      if (this.canAdvance) actions = [[t('nextLevel'), () => this.startChallenge(level + 1)]];
+    }
+    $('coach').hidden = !text;
+    if ($('coach-text').textContent !== text) $('coach-text').textContent = text;
+    $('coach-actions').replaceChildren(
+      ...actions.map(([name, run], i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = i === 0 ? 'btn primary' : 'btn';
+        b.textContent = name;
+        b.addEventListener('click', run);
+        return b;
+      }),
+    );
+
+    const scored = kind === 'challenge' && this.over;
+    $('result-extra').hidden = !scored;
+    $('result-extra').textContent = scored ? text : '';
+    $('result-next').hidden = !this.canAdvance;
+    $('result-rematch').classList.toggle('primary', !this.canAdvance);
+  }
+
+  /** The level on the board was just won and another one follows. */
+  private get canAdvance(): boolean {
+    return this.setup.kind === 'challenge' && this.over && this.challengeResult().won && this.setup.level < LEVELS;
   }
 
   // --------------------------------------------------------------- review
@@ -851,8 +1101,7 @@ class App {
         const end = this.live.outcome;
         if (i === n && end.code !== 'ongoing') {
           // The rules decided the game: no search needed.
-          const score = end.winner === 'white' ? DECIDED : end.winner === 'black' ? -DECIDED : 0;
-          rv.evals[i] = { score, mate: null, best: null, bestSan: null };
+          rv.evals[i] = decidedEval(end);
         } else rv.evals[i] = await search(i, REVIEW_MS);
         if (this.review !== rv) return;
         const before = i > 0 ? rv.evals[i - 1] : null;
@@ -871,7 +1120,9 @@ class App {
         this.renderReview();
       }
       rv.done = true;
+      this.collectDrills(rv);
       this.renderReview();
+      this.settleChallenge();
     } catch (e) {
       if (this.review !== rv) return;
       this.review = null;
@@ -895,8 +1146,8 @@ class App {
   private renderReview(): void {
     const rv = this.review;
     const n = this.moves.length;
-    const canAnalyse = n > 0 && (this.over || (this.setup.mode === 'pvp' && !this.clock && n >= 10));
-    $('post-game').hidden = !canAnalyse && !this.over;
+    const canAnalyse = n > 0 && this.setup.kind !== 'drill' && (this.over || (this.setup.mode === 'pvp' && !this.clock && n >= 10));
+    $('post-game').hidden = !canAnalyse && (!this.over || this.setup.kind === 'drill');
     $('btn-rematch').hidden = !this.over;
     $('btn-analyse').hidden = !canAnalyse || !!rv?.done;
     if (rv && !rv.done) {
@@ -1047,6 +1298,7 @@ class App {
     this.renderEngine();
     this.renderButtons();
     this.renderReview();
+    this.renderTraining();
   }
 
   private renderStatus(): void {
@@ -1172,8 +1424,8 @@ class App {
   private renderEngine(): void {
     const info = this.analysis ?? (this.setup.level >= 7 ? this.aiInfo : null);
     const ended = this.over && this.isLive;
-    const visible = !!info && this.settings.evalBar && !ended;
-    const book = this.bookMove && !visible && !ended;
+    const visible = !!info && this.settings.evalBar && !ended && !this.noHelp;
+    const book = this.bookMove && !visible && !ended && !this.noHelp;
     $('engine').hidden = !visible && !book;
     $('engine-score').textContent = visible ? formatScore(info.score, info.mate) : '';
     $('engine-meta').textContent = visible
@@ -1193,10 +1445,10 @@ class App {
     ($('nav-prev') as HTMLButtonElement).disabled = this.viewPly === 0;
     ($('nav-next') as HTMLButtonElement).disabled = this.viewPly === n;
     ($('nav-last') as HTMLButtonElement).disabled = this.viewPly === n;
-    ($('btn-undo') as HTMLButtonElement).disabled = n === 0 || this.setup.mode === 'watch';
-    ($('btn-hint') as HTMLButtonElement).disabled = !this.isLive || this.over || !this.humanToMove() || this.aiThinking;
-    ($('btn-resign') as HTMLButtonElement).disabled = this.over || n === 0 || this.setup.mode === 'watch';
-    ($('btn-draw') as HTMLButtonElement).disabled = this.over || n === 0 || this.setup.mode === 'watch';
+    ($('btn-undo') as HTMLButtonElement).disabled = n === 0 || this.setup.mode === 'watch' || this.setup.kind === 'challenge';
+    ($('btn-hint') as HTMLButtonElement).disabled = this.noHelp || !this.isLive || this.over || !this.humanToMove() || this.aiThinking;
+    ($('btn-resign') as HTMLButtonElement).disabled = this.setup.kind === 'drill' || this.over || n === 0 || this.setup.mode === 'watch';
+    ($('btn-draw') as HTMLButtonElement).disabled = this.setup.kind === 'drill' || this.over || n === 0 || this.setup.mode === 'watch';
   }
 
   private showResult(): void {
@@ -1339,6 +1591,7 @@ class App {
       const v = ($('dlg-result') as HTMLDialogElement).returnValue;
       if (v === 'new') this.openNewGame();
       else if (v === 'rematch') this.rematch();
+      else if (v === 'next') this.startChallenge(this.setup.level + 1);
       else if (v === 'review') {
         if (!this.review) void this.analyse();
         $('review').scrollIntoView({ block: 'nearest' }); // below the board on phones
@@ -1376,11 +1629,18 @@ class App {
       $('level-out').textContent = `${n} · ${s().levelNames[n - 1]}`;
     };
     level.addEventListener('input', updateLevel);
-    form.addEventListener('change', () => {
-      const mode = (form.elements.namedItem('mode') as RadioNodeList).value;
-      $('seg-color').hidden = mode !== 'ai';
-      $('field-level').hidden = mode === 'pvp';
-    });
+    form.addEventListener('change', () => this.updateNewGameForm());
+    /** Starts a special game from its own button instead of the form's. */
+    const pick = (id: string, start: (value: string) => void) =>
+      $(id).addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+        if (!b) return;
+        $<HTMLDialogElement>('dlg-new').close();
+        start(b.value);
+      });
+    pick('ladder', (level) => this.startChallenge(Number(level)));
+    pick('btn-drills', () => this.startDrill(nextDrill(loadProgress())));
+    pick('endgames', (fen) => this.startGame({ ...DEFAULT_SETUP, kind: 'coach', level: LEVELS, startFen: fen }, []));
     ($('in-fen') as HTMLInputElement).addEventListener('input', () => {
       const v = ($('in-fen') as HTMLInputElement).value.trim();
       const e = v ? checkFen(v) : '';
@@ -1389,19 +1649,21 @@ class App {
     });
     $('dlg-new').addEventListener('close', () => {
       if (($('dlg-new') as HTMLDialogElement).returnValue !== 'start') return;
-      const mode = (form.elements.namedItem('mode') as RadioNodeList).value as GameSetup['mode'];
+      const coached = this.newGameTab === 'practice';
+      const mode = coached ? 'ai' : ((form.elements.namedItem('mode') as RadioNodeList).value as GameSetup['mode']);
       let color = (form.elements.namedItem('color') as RadioNodeList).value;
       if (color === 'random') color = Math.random() < 0.5 ? 'w' : 'b';
       const tc = TIME_CONTROLS[Number((form.elements.namedItem('time') as RadioNodeList).value)] ?? TIME_CONTROLS[0];
       const setup: GameSetup = {
         mode,
+        kind: coached ? 'coach' : 'normal',
         human: color as Color,
         level: Number(level.value),
-        time: { ...tc },
-        startFen: ($('in-fen') as HTMLInputElement).value.trim(),
+        time: coached ? { base: 0, inc: 0 } : { ...tc },
+        startFen: coached ? '' : ($('in-fen') as HTMLInputElement).value.trim(),
         book: ($('in-book') as HTMLInputElement).checked,
       };
-      saveLastSetup(setup);
+      saveLastSetup(coached ? { ...loadLastSetup(), human: setup.human, level: setup.level } : setup);
       try {
         this.startGame(setup, [], null, null, mode === 'ai' ? color === 'b' : false);
       } catch (err) {
@@ -1410,8 +1672,51 @@ class App {
     });
   }
 
-  openNewGame(): void {
+  private get newGameTab(): string {
+    return (($('form-new') as HTMLFormElement).elements.namedItem('tab') as RadioNodeList).value;
+  }
+
+  /** Shows the fields that belong to the chosen tab and mode. */
+  private updateNewGameForm(): void {
+    const tab = this.newGameTab;
+    const play = tab === 'play';
+    const practice = tab === 'practice';
+    const mode = (($('form-new') as HTMLFormElement).elements.namedItem('mode') as RadioNodeList).value;
+    $('seg-mode').hidden = $('field-time').hidden = $('new-more').hidden = !play;
+    $('seg-color').hidden = !practice && !(play && mode === 'ai');
+    $('field-level').hidden = !practice && !(play && mode !== 'pvp');
+    $('coach-note').hidden = $('tab-practice').hidden = !practice;
+    $('tab-challenge').hidden = tab !== 'challenge';
+    const start = $<HTMLButtonElement>('btn-start');
+    start.hidden = tab === 'challenge';
+    // Disabled too, or Enter would still start a game.
+    start.disabled = tab === 'challenge' || (play && !!$('fen-error').textContent);
+  }
+
+  /** Fills in the levels, mistakes and endgames on offer. */
+  private renderNewGameExtras(): void {
+    const progress = loadProgress();
+    $('ladder').innerHTML = progress.stars
+      .map((n, i) => {
+        const open = isUnlocked(progress, i + 1);
+        const label = `${t('level')} ${i + 1}, ${s().levelNames[i]}, ${open ? t('starsOf', { n }) : t('locked')}`;
+        return `<button class="btn" type="button" value="${i + 1}" aria-label="${label}" title="${label}"${open ? '' : ' disabled'}>
+          <strong>${i + 1}</strong><small>${open ? starText(n) : t('locked')}</small></button>`;
+      })
+      .join('');
+    const left = progress.drills.filter((d) => !d.solved).length;
+    const drills = $<HTMLButtonElement>('btn-drills');
+    drills.disabled = left === 0;
+    drills.textContent = left > 0 ? t('drillsStart', { n: left }) : progress.drills.length > 0 ? t('drillsDone') : t('drillsNone');
+    $('endgames').innerHTML = ENDGAMES.map(
+      (g) => `<button class="btn" type="button" value="${g.fen}">${s().endgameNames[g.id]}</button>`,
+    ).join('');
+  }
+
+  openNewGame(tab: 'play' | 'practice' | 'challenge' = 'play'): void {
     const form = $('form-new') as HTMLFormElement;
+    (form.elements.namedItem('tab') as RadioNodeList).value = tab;
+    this.renderNewGameExtras();
     const last = loadLastSetup();
     (form.elements.namedItem('mode') as RadioNodeList).value = last.mode;
     (form.elements.namedItem('color') as RadioNodeList).value = last.human;
@@ -1426,10 +1731,8 @@ class App {
     $('replace-note').hidden = this.over || this.moves.length === 0;
     ($('in-fen') as HTMLInputElement).value = '';
     $('fen-error').textContent = '';
-    ($('btn-start') as HTMLButtonElement).disabled = false;
     ($('in-book') as HTMLInputElement).checked = last.book;
-    $('seg-color').hidden = last.mode !== 'ai';
-    $('field-level').hidden = last.mode === 'pvp';
+    this.updateNewGameForm();
     this.openDialog('dlg-new');
   }
 
@@ -1549,7 +1852,7 @@ class App {
     if (looksLikeFen) {
       const e = checkFen(text);
       if (e) throw new Error(e);
-      this.startGame({ ...this.setup, mode: 'pvp', startFen: text, time: { base: 0, inc: 0 } }, []);
+      this.startGame({ ...this.setup, mode: 'pvp', kind: 'normal', startFen: text, time: { base: 0, inc: 0 } }, []);
       return;
     }
     const g = ChessGame.fromPgn(text);
@@ -1557,7 +1860,7 @@ class App {
     const moves = g.uciMoves();
     g.free();
     const startFen = st.startFen === START_FEN ? '' : st.startFen;
-    this.startGame({ ...this.setup, mode: 'pvp', startFen, time: { base: 0, inc: 0 } }, moves, null, null, false);
+    this.startGame({ ...this.setup, mode: 'pvp', kind: 'normal', startFen, time: { base: 0, inc: 0 } }, moves, null, null, false);
   }
 
   openIo(): void {

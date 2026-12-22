@@ -574,6 +574,61 @@ textarea {
 .opening:empty {
   display: none;
 }
+.coach {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.coach p {
+  margin: 0;
+  white-space: pre-line;
+}
+.coach-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.coach-actions:empty {
+  display: none;
+}
+.practice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.practice .btn {
+  white-space: normal;
+}
+.endgames {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ladder {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.ladder .btn {
+  flex-direction: column;
+  gap: 0;
+  padding: 8px 2px;
+}
+.ladder strong {
+  font-size: 1.2rem;
+}
+.ladder small {
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+#result-extra {
+  margin: 0;
+  white-space: pre-line;
+}
 .post-game {
   display: flex;
   gap: 8px;

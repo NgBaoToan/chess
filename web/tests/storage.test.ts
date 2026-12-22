@@ -5,6 +5,7 @@ import {
   clearUserData,
   loadGame,
   loadLastSetup,
+  loadProgress,
   loadSettings,
   mergeState,
   newId,
@@ -12,6 +13,7 @@ import {
   sanitizeSettings,
   sanitizeSetup,
   saveGame,
+  saveProgress,
   saveSettings,
   type SavedGame,
 } from '../src/storage';
@@ -36,7 +38,7 @@ beforeEach(() => {
 const game: SavedGame = {
   version: 1,
   id: '0123456789abcdef',
-  setup: { mode: 'ai', human: 'b', level: 7, time: { base: 180, inc: 2 }, startFen: '', book: true },
+  setup: { mode: 'ai', kind: 'normal', human: 'b', level: 7, time: { base: 180, inc: 2 }, startFen: '', book: true },
   moves: ['e2e4', 'e7e5', 'g1f3'],
   clocks: [170_000, 175_500],
   forcedOutcome: null,
@@ -106,6 +108,13 @@ describe('account data', () => {
     expect(loadGame()?.moves).toHaveLength(3);
     mergeState({ game: { ...game, moves: [], savedAt: 150 } });
     expect(loadGame()?.moves).toHaveLength(0);
+  });
+  it('combines challenge progress', () => {
+    saveProgress({ stars: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0], drills: [] });
+    mergeState({ progress: { stars: [0, 2], drills: [] } });
+    expect(loadProgress().stars.slice(0, 3)).toEqual([1, 2, 0]);
+    clearUserData();
+    expect(loadProgress().stars[0]).toBe(0);
   });
   it('ignores malformed state', () => {
     saveGame(game);

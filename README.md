@@ -41,6 +41,8 @@ Runs entirely in your browser through WebAssembly, as a UCI engine, or behind an
 | **Game modes** | Play the computer (10 levels), two players on one device, or computer vs computer |
 | **Rules** | Castling, en passant, promotion, stalemate, threefold repetition, fifty-move rule, insufficient material |
 | **Clocks** | Seven time controls from 1+0 to 30+0, some with increment, or unlimited |
+| **Practice** | A coach checks each of your moves and stops you after a mistake, to take it back or see a better move; practise the positions you got wrong in earlier games; four basic endgames |
+| **Challenge** | Ten levels, each unlocked by beating the one before, without hints or take-backs; up to three stars per level, for winning, winning within 40 moves and making at most one mistake |
 | **Analysis** | Live engine score and best line (hidden until you ask while playing the computer), hint arrows, about 90 named opening lines (ECO) |
 | **Review** | Opens by itself when a game ends: win-rate bar for each position, graph of the whole game, marked inaccuracies, mistakes and blunders, and the better move; click any move to revisit it; draw your own arrows and circles with the right mouse button |
 | **Import / export** | PGN and FEN, both ways |

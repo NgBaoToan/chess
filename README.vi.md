@@ -41,6 +41,8 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 | **Chế độ chơi** | Đấu với máy (10 cấp độ), hai người trên một thiết bị, hoặc xem máy đấu với máy |
 | **Luật cờ** | Nhập thành, bắt tốt qua đường, phong cấp, hết nước đi, lặp lại ba lần, luật 50 nước, không đủ quân chiếu hết |
 | **Đồng hồ** | Bảy mức thời gian từ 1+0 đến 30+0, một số mức có cộng giờ, hoặc không giới hạn |
+| **Luyện tập** | Huấn luyện viên xem từng nước và dừng lại khi bạn đi sai, để đi lại hoặc xem nước tốt hơn; luyện lại các thế cờ bạn từng đi sai; bốn tàn cuộc cơ bản |
+| **Thách thức** | Mười cấp, thắng cấp trước mới mở cấp sau, không gợi ý, không đi lại; mỗi cấp tối đa ba sao: thắng, thắng trong 40 nước, mắc nhiều nhất một sai lầm |
 | **Phân tích** | Điểm đánh giá và biến tốt nhất của máy cập nhật trực tiếp (ẩn khi đang đấu với máy, bấm để hiện), mũi tên gợi ý, khoảng 90 khai cuộc có tên (mã ECO) |
 | **Xem lại ván** | Tự mở khi ván kết thúc: thanh tỉ lệ thắng ở từng thế cờ, biểu đồ cả ván, đánh dấu nước chưa chính xác, sai lầm và sai lầm nặng kèm nước tốt hơn; bấm vào nước bất kỳ để xem lại; dùng chuột phải để vẽ mũi tên và khoanh ô |
 | **Nhập / xuất** | PGN và FEN, cả hai chiều |

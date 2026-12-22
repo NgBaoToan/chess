@@ -72,6 +72,10 @@
             <span id="status-text" role="status"></span>
             <button class="btn small" id="btn-live" type="button" data-i18n="backToGame" hidden></button>
           </div>
+          <div class="coach" id="coach" hidden>
+            <p id="coach-text" role="status"></p>
+            <div class="coach-actions" id="coach-actions"></div>
+          </div>
           <div class="post-game" id="post-game" hidden>
             <button class="btn primary" id="btn-rematch" type="button"><span data-icon="again"></span><span data-i18n="rematch"></span></button>
             <button class="btn" id="btn-analyse" type="button"><span data-icon="chart"></span><span id="analyse-label"></span></button>
@@ -123,6 +127,17 @@
     <dialog id="dlg-new" class="dialog" aria-labelledby="h-new">
       <form method="dialog" id="form-new">
         <h2 id="h-new" data-i18n="newGame"></h2>
+        <fieldset class="segmented tabs" id="seg-tab">
+          <legend class="sr-only" data-i18n="gameType"></legend>
+          <label><input type="radio" name="tab" value="play" /><span data-i18n="tabPlay"></span></label>
+          <label><input type="radio" name="tab" value="practice" /><span data-i18n="tabPractice"></span></label>
+          <label><input type="radio" name="tab" value="challenge" /><span data-i18n="tabChallenge"></span></label>
+        </fieldset>
+        <div id="tab-challenge">
+          <p class="note" data-i18n="challengeNote"></p>
+          <div class="ladder" id="ladder"></div>
+        </div>
+        <p class="note" id="coach-note" data-i18n="coachNote"></p>
         <fieldset class="segmented" id="seg-mode">
           <legend data-i18n="mode"></legend>
           <label><input type="radio" name="mode" value="ai" /><span data-i18n="modeAi"></span></label>
@@ -140,7 +155,7 @@
           <input type="range" id="in-level" name="level" min="1" max="10" step="1" />
           <div class="range-ends" aria-hidden="true"><span data-i18n="weaker"></span><span data-i18n="stronger"></span></div>
         </div>
-        <fieldset>
+        <fieldset id="field-time">
           <legend data-i18n="timeControl"></legend>
           <div class="time-grid" id="time-grid"></div>
         </fieldset>
@@ -153,6 +168,12 @@
           </div>
           <label class="check"><input type="checkbox" id="in-book" name="book" /><span data-i18n="openingBook"></span></label>
         </details>
+        <div class="practice" id="tab-practice">
+          <h3 data-i18n="drills"></h3>
+          <button class="btn" type="button" id="btn-drills"></button>
+          <h3 data-i18n="endgames"></h3>
+          <div class="endgames" id="endgames"></div>
+        </div>
         <p class="note" id="replace-note" data-i18n="replaceNote" hidden></p>
         <div class="dialog-actions">
           <button class="btn" type="button" data-close data-i18n="cancel"></button>
@@ -230,8 +251,10 @@
         <div class="result-trophy" id="result-icon"></div>
         <h2 id="result-title"></h2>
         <p id="result-reason"></p>
+        <p id="result-extra" role="status" hidden></p>
         <div class="dialog-actions">
-          <button class="btn primary" value="rematch" type="submit"><span data-icon="again"></span><span data-i18n="rematch"></span></button>
+          <button class="btn primary" value="next" type="submit" id="result-next" data-i18n="nextLevel" hidden></button>
+          <button class="btn primary" value="rematch" id="result-rematch" type="submit"><span data-icon="again"></span><span data-i18n="rematch"></span></button>
           <button class="btn" value="review" type="submit"><span data-icon="chart"></span><span data-i18n="review"></span></button>
           <button class="btn" value="new" type="submit"><span data-icon="plus"></span><span data-i18n="newGame"></span></button>
         </div>
