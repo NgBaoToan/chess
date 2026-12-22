@@ -15,6 +15,8 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 
 [English](README.md) · **Tiếng Việt**
 
+### [▶ Chơi ngay trên trình duyệt](https://ngbaotoan.github.io/chess/)
+
 [Tính năng](#tính-năng) · [Chạy nhanh](#chạy-nhanh) · [Kiến trúc](#kiến-trúc) · [Engine](#engine) · [HTTP API](#http-api) · [Triển khai](#triển-khai)
 
 </div>
@@ -224,7 +226,7 @@ GitHub Actions chạy các bước kiểm tra này mỗi khi push lên `main`, s
 
 | Nơi chạy | Cách làm |
 |---|---|
-| **GitHub Pages** | Chọn *Settings → Pages → Source: GitHub Actions* một lần. Sau đó mỗi lần push lên `main` sẽ tự đăng bản mới |
+| **GitHub Pages** | Mỗi lần push lên `main` sẽ tự đăng bản mới. Nếu fork, trước hết chọn *Settings → Pages → Source: GitHub Actions* |
 | **Render** | Tạo Blueprint từ [`render.yaml`](render.yaml) |
 | **Dịch vụ chạy container** | Dùng [`Dockerfile`](Dockerfile); container lắng nghe cổng 8080 |
 | **GitHub Releases** | Đẩy tag như `v2.0.0` để build bản chạy cho Linux, Windows, macOS và gói web |

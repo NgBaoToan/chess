@@ -110,8 +110,8 @@ axum 0.8 + tokio: `/healthz`, `/api/version`, `POST /api/bestmove` (giới hạn
 | chess-server chạy thật | `/healthz` OK, `/api/bestmove` trả Nc6, web chạy dưới CSP không lỗi console |
 
 Lần chạy đầu trên GitHub Actions: build + smoke test Docker và phần web đều qua; test Rust
-hỏng một lần do lỗi trong test API (đã sửa, xem bên dưới). Bước đăng GitHub Pages lỗi 404 vì
-Pages chưa được bật. Workflow Release **chưa chạy thử** (chỉ chạy khi đẩy tag).
+hỏng một lần do lỗi trong test API (đã sửa, xem bên dưới). Bước đăng GitHub Pages ban đầu
+lỗi 404 vì Pages chưa được bật, sau đó đã bật. Workflow Release **chưa chạy thử** (chỉ chạy khi đẩy tag).
 
 ### Lỗi đã phát hiện và sửa trong quá trình làm
 
@@ -128,7 +128,7 @@ Pages chưa được bật. Workflow Release **chưa chạy thử** (chỉ chạ
 ## 9. Triển khai
 
 - **GitHub Pages:** workflow `pages.yml` build và đăng `web/dist` khi push lên `main`
-  (cần bật *Settings → Pages → Source: GitHub Actions* một lần).
+  (đã bật; địa chỉ: <https://ngbaotoan.github.io/chess/>).
 - **Docker / Render:** `Dockerfile` nhiều tầng, `render.yaml` sẵn sàng.
 - **Release:** đẩy tag `v2.0.0` → build engine + server cho Linux/Windows/macOS và file zip web.
 
@@ -137,7 +137,7 @@ Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
 ## 10. Việc còn lại cho bạn
 
 1. Xem thử: `cd web && npm install && npm run wasm && npm run dev`.
-2. Bật GitHub Pages nếu muốn có bản chơi online.
+2. Chơi bản online tại <https://ngbaotoan.github.io/chess/>.
 
 ## 11. Hướng phát triển tiếp
 

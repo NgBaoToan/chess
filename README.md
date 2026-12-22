@@ -15,6 +15,8 @@ Runs entirely in your browser through WebAssembly, as a UCI engine, or behind an
 
 **English** · [Tiếng Việt](README.vi.md)
 
+### [▶ Play in your browser](https://ngbaotoan.github.io/chess/)
+
 [Features](#features) · [Quick start](#quick-start) · [Architecture](#architecture) · [Engine](#engine) · [HTTP API](#http-api) · [Deployment](#deployment)
 
 </div>
@@ -223,7 +225,7 @@ GitHub Actions runs the same checks on every push to `main`, then builds the Doc
 
 | Target | How |
 |---|---|
-| **GitHub Pages** | Choose *Settings → Pages → Source: GitHub Actions* once. Every push to `main` then publishes the app |
+| **GitHub Pages** | Every push to `main` publishes the app. In a fork, first choose *Settings → Pages → Source: GitHub Actions* |
 | **Render** | Create a Blueprint from [`render.yaml`](render.yaml) |
 | **Any container host** | Use the [`Dockerfile`](Dockerfile); the container listens on port 8080 |
 | **GitHub Releases** | Push a tag such as `v2.0.0` to build binaries for Linux, Windows and macOS, plus the web app |
