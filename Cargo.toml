@@ -7,7 +7,7 @@ version = "2.0.0"
 edition = "2024"
 license = "MIT"
 authors = ["Nguyen Bao Toan"]
-repository = "https://github.com/NgBaoToan/caro"
+repository = "https://github.com/NgBaoToan/chess"
 rust-version = "1.85"
 
 [profile.release]

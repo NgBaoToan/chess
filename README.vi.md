@@ -7,7 +7,7 @@
 **Trò chơi cờ vua hoàn chỉnh với engine riêng, viết từ đầu bằng Rust.**<br>
 Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UCI, hoặc phục vụ qua HTTP API.
 
-[![CI](https://github.com/NgBaoToan/caro/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NgBaoToan/caro/actions/workflows/ci.yml)
+[![CI](https://github.com/NgBaoToan/chess/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NgBaoToan/chess/actions/workflows/ci.yml)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024_edition-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-654ff0?logo=webassembly&logoColor=white)](https://webassembly.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -67,8 +67,8 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 ### Bằng Docker
 
 ```sh
-git clone https://github.com/NgBaoToan/caro.git
-cd caro
+git clone https://github.com/NgBaoToan/chess.git
+cd chess
 docker build -t chess .
 docker run --rm -p 8080:8080 chess
 ```
