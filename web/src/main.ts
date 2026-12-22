@@ -97,9 +97,19 @@ class App {
 
   private registerServiceWorker(): void {
     if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
-      /* offline support is optional */
-    });
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .then(() => navigator.serviceWorker.ready)
+      .then((reg) => {
+        // Wait for the engine worker to load too, then hand every asset to the service worker.
+        setTimeout(() => {
+          const urls = performance.getEntriesByType('resource').map((e) => e.name.split('#')[0]);
+          reg.active?.postMessage({ type: 'cache', urls: urls.filter((u) => u.includes('/assets/')) });
+        }, 1500);
+      })
+      .catch(() => {
+        /* offline support is optional */
+      });
   }
 
   startGame(
