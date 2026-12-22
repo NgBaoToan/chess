@@ -173,7 +173,15 @@ Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
 - Giới hạn 10 tài khoản mới mỗi giờ cho một địa chỉ (`CLIENT_IP_HEADER` khi đứng sau proxy).
 - Cơ sở dữ liệu cũ tự nâng cấp khi khởi động; tài khoản cũ chưa có mã thì tạo trong **Quản lý tài khoản**.
 
-## 15. Hướng phát triển tiếp
+## 15. Luyện tập và Thách thức (22/12/2026)
+
+- Hai thẻ mới trong bảng **Ván mới**; luật và dữ liệu ở `web/src/training.ts`, `GameSetup.kind` phân biệt loại ván.
+- **Luyện tập**: chấm thế cờ trước và sau nước đi (600 ms mỗi lần, tìm lại 900 ms trước khi báo lỗi); máy chỉ đi khi chấm xong.
+- **Lỗi của bạn**: sai lầm trong ván đấu với máy đã phân tích xong thành thế cờ để luyện, giữ tối đa 60 thế.
+- **Thách thức**: thắng được lưu ngay, sao "ít sai lầm" cộng sau khi phân tích xong. Cầm Trắng ở cấp lẻ, Đen ở cấp chẵn.
+- Tiến độ nằm trong trạng thái đồng bộ của tài khoản; khi gộp hai thiết bị luôn giữ kết quả tốt nhất.
+
+## 16. Hướng phát triển tiếp
 
 - Tìm kiếm đa luồng trong trình duyệt (cần header cross-origin isolation).
 - Đánh giá NNUE huấn luyện từ tự chơi.
