@@ -22,7 +22,7 @@ Runs entirely in your browser through WebAssembly, as a UCI engine, or behind an
 </div>
 
 <p align="center">
-  <img src="docs/images/light-en.jpg" alt="A game against the computer, with a hint arrow and the evaluation bar" width="68%">
+  <img src="docs/images/light-en.jpg" alt="A game against the computer, with a hint arrow" width="68%">
   <img src="docs/images/mobile-en.jpg" alt="Phone layout, playing Black" width="24%">
 </p>
 
@@ -41,14 +41,14 @@ Runs entirely in your browser through WebAssembly, as a UCI engine, or behind an
 | **Game modes** | Play the computer (10 levels), two players on one device, or computer vs computer |
 | **Rules** | Castling, en passant, promotion, stalemate, threefold repetition, fifty-move rule, insufficient material |
 | **Clocks** | Seven time controls from 1+0 to 30+0, some with increment, or unlimited |
-| **Analysis** | Evaluation bar, live best line (hidden until you ask while playing the computer), hint arrows, about 90 named opening lines (ECO) |
-| **Review** | Analyse a finished game: evaluation graph, marked inaccuracies, mistakes and blunders, and the better move; click any move to revisit it; draw your own arrows and circles with the right mouse button |
+| **Analysis** | Live engine score and best line (hidden until you ask while playing the computer), hint arrows, about 90 named opening lines (ECO) |
+| **Review** | Opens by itself when a game ends: win-rate bar for each position, graph of the whole game, marked inaccuracies, mistakes and blunders, and the better move; click any move to revisit it; draw your own arrows and circles with the right mouse button |
 | **Import / export** | PGN and FEN, both ways |
 | **Interface** | Drag-and-drop, click-to-move or full keyboard play, light and dark themes, four board colours, sounds, phone layout |
-| **Convenience** | English and Vietnamese, automatic saving, accounts with game history (on `chess-server`), installable as an app (PWA), offline play |
+| **Convenience** | English by default, Vietnamese in the settings, automatic saving, accounts with game history (on `chess-server`), installable as an app (PWA), offline play |
 
 <p align="center">
-  <img src="docs/images/dark-en.jpg" alt="Dark theme, reviewing the Immortal Game with its evaluation graph and marked mistakes" width="72%">
+  <img src="docs/images/dark-en.jpg" alt="Dark theme, reviewing the Immortal Game with its win-rate bar, graph and marked mistakes" width="72%">
 </p>
 
 <details>

@@ -71,7 +71,7 @@ const en = {
   showCoords: 'Show coordinates',
   showLegal: 'Show legal moves',
   animation: 'Animate moves',
-  showEval: 'Evaluation bar & live analysis',
+  showEval: 'Live engine analysis',
   autoQueen: 'Always promote to queen',
   pgn: 'PGN',
   fen: 'FEN',
@@ -101,7 +101,7 @@ const en = {
   scEnds: 'First / latest position',
   scBoard: 'Select a square, once the board has focus',
   rematch: 'Rematch',
-  analyse: 'Analyse game',
+  winRate: 'Winning chances',
   analysing: 'Analysing {n}%',
   stop: 'Stop',
   replaceNote: 'This will replace the game in progress.',
@@ -111,7 +111,7 @@ const en = {
   stronger: 'Harder',
   showLine: 'Show best move',
   lineHidden: 'Best move hidden while you play',
-  graphLabel: 'Evaluation over the game. Higher means White is better.',
+  graphLabel: 'Winning chances over the game. Higher means White is better.',
   judgement: { inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' } as Record<string, string>,
   better: 'Better was {move}',
   noErrors: 'no errors found',
@@ -132,8 +132,8 @@ const en = {
   signIn: 'Sign in',
   signUp: 'Create account',
   signOut: 'Sign out',
-  toSignIn: 'I already have an account',
-  toSignUp: 'Create a new account',
+  toSignIn: 'Already have an account? Sign in',
+  toSignUp: 'No account yet? Create one',
   authNote: 'Your games and settings are saved to your account, on any device.',
   username: 'User name',
   usernameHint: '3–24 letters without accents, digits, or . _ -',
@@ -233,7 +233,7 @@ const vi: Strings = {
   showCoords: 'Hiện tọa độ',
   showLegal: 'Hiện nước đi hợp lệ',
   animation: 'Hiệu ứng di chuyển',
-  showEval: 'Thanh đánh giá & phân tích trực tiếp',
+  showEval: 'Máy phân tích trực tiếp',
   autoQueen: 'Luôn phong Hậu',
   pgn: 'PGN',
   fen: 'FEN',
@@ -263,7 +263,7 @@ const vi: Strings = {
   scEnds: 'Thế cờ ban đầu / hiện tại',
   scBoard: 'Chọn ô, khi đang ở trên bàn cờ',
   rematch: 'Đấu lại',
-  analyse: 'Phân tích ván',
+  winRate: 'Tỉ lệ thắng',
   analysing: 'Đang phân tích {n}%',
   stop: 'Dừng',
   replaceNote: 'Ván đang chơi sẽ bị thay thế.',
@@ -273,7 +273,7 @@ const vi: Strings = {
   stronger: 'Khó hơn',
   showLine: 'Hiện nước tốt nhất',
   lineHidden: 'Nước tốt nhất được ẩn khi đang chơi',
-  graphLabel: 'Diễn biến thế trận. Càng cao thì Trắng càng ưu thế.',
+  graphLabel: 'Tỉ lệ thắng qua từng nước. Càng cao thì Trắng càng ưu thế.',
   judgement: { inaccuracy: 'Chưa chính xác', mistake: 'Sai lầm', blunder: 'Sai lầm nặng' },
   better: 'Tốt hơn là {move}',
   noErrors: 'không thấy lỗi',
@@ -294,8 +294,8 @@ const vi: Strings = {
   signIn: 'Đăng nhập',
   signUp: 'Tạo tài khoản',
   signOut: 'Đăng xuất',
-  toSignIn: 'Tôi đã có tài khoản',
-  toSignUp: 'Tạo tài khoản mới',
+  toSignIn: 'Đã có tài khoản? Đăng nhập',
+  toSignUp: 'Chưa có tài khoản? Tạo mới',
   authNote: 'Ván cờ và cài đặt được lưu vào tài khoản, dùng được trên mọi thiết bị.',
   username: 'Tên đăng nhập',
   usernameHint: '3–24 ký tự: chữ không dấu, số hoặc . _ -',
@@ -326,11 +326,7 @@ const vi: Strings = {
 
 export const STRINGS: Record<Lang, Strings> = { en, vi };
 
-let current: Lang = 'vi';
-
-export function detectLang(navLang: string | undefined): Lang {
-  return navLang?.toLowerCase().startsWith('vi') ? 'vi' : navLang ? 'en' : 'vi';
-}
+let current: Lang = 'en';
 
 export function setLang(l: Lang): void {
   current = l;

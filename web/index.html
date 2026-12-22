@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="Cờ Vua: play chess against a Rust engine compiled to WebAssembly. Works offline." />
+    <meta name="description" content="Chess: play chess against a Rust engine compiled to WebAssembly. Works offline." />
     <meta name="theme-color" content="#f3f1ec" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Cờ Vua</title>
+    <title>Chess</title>
   </head>
   <body>
     <section class="auth" id="auth" aria-labelledby="auth-title" hidden>
@@ -41,7 +41,7 @@
         <div class="brand">
           <img src="/icon.svg" alt="" width="32" height="32" />
           <div>
-            <h1 data-i18n="appName">Cờ Vua</h1>
+            <h1 data-i18n="appName">Chess</h1>
             <p class="tagline" data-i18n="appTagline"></p>
           </div>
         </div>
@@ -57,10 +57,6 @@
         <section class="board-area">
           <div class="player-card" id="card-top"></div>
           <div class="board-wrap">
-            <div class="evalbar" id="evalbar" aria-hidden="true">
-              <div class="evalbar-fill"></div>
-              <span class="evalbar-label"></span>
-            </div>
             <div id="board"></div>
           </div>
           <div class="player-card" id="card-bottom"></div>
@@ -75,7 +71,10 @@
             <button class="btn primary" id="btn-rematch" type="button"><span data-icon="again"></span><span data-i18n="rematch"></span></button>
             <button class="btn" id="btn-analyse" type="button"><span data-icon="chart"></span><span id="analyse-label"></span></button>
           </div>
-          <div class="review" id="review" hidden>
+          <section class="review" id="review" aria-labelledby="h-review" hidden>
+            <h2 id="h-review" data-i18n="review"></h2>
+            <div class="win-head"><b id="win-white"></b><span class="muted" data-i18n="winRate"></span><b id="win-black"></b></div>
+            <div class="win-bar" aria-hidden="true"><div id="win-fill"></div></div>
             <div class="graph" id="graph">
               <svg viewBox="0 0 1 100" preserveAspectRatio="none" role="img"><path /></svg>
               <i class="graph-mid"></i>
@@ -84,7 +83,7 @@
               <span class="graph-tip" id="graph-tip" hidden></span>
             </div>
             <p class="review-note" id="review-note"></p>
-          </div>
+          </section>
           <div class="opening" id="opening"></div>
           <div class="moves-box">
             <ol class="moves" id="moves"></ol>
@@ -228,7 +227,7 @@
         <p id="result-reason"></p>
         <div class="dialog-actions">
           <button class="btn primary" value="rematch" type="submit"><span data-icon="again"></span><span data-i18n="rematch"></span></button>
-          <button class="btn" value="review" type="submit"><span data-icon="chart"></span><span data-i18n="analyse"></span></button>
+          <button class="btn" value="review" type="submit"><span data-icon="chart"></span><span data-i18n="review"></span></button>
           <button class="btn" value="new" type="submit"><span data-icon="plus"></span><span data-i18n="newGame"></span></button>
         </div>
       </form>
