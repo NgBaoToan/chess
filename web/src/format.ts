@@ -10,6 +10,13 @@ export function formatScore(score: number, mate: number | null): string {
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(2)}`;
 }
 
+/** Compact score for the evaluation bar: "1.3", "12", "#3" (the side is shown by its position). */
+export function formatScoreShort(score: number, mate: number | null): string {
+  if (mate !== null) return `#${Math.abs(mate)}`;
+  const v = Math.abs(score) / 100;
+  return v >= 9.95 ? v.toFixed(0) : v.toFixed(1);
+}
+
 /**
  * Share of the evaluation bar for White, 0..1, using a logistic curve so that
  * small advantages are visible and large ones saturate.

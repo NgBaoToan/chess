@@ -28,6 +28,8 @@ export interface BoardCallbacks {
   onMove(from: string, to: string): void;
   /** User clicked somewhere that cannot be played (e.g. opponent piece). */
   onIllegal?(): void;
+  /** Accessible name of a square, in the user's language. */
+  describe?(square: string, piece: string | null, target: boolean): string;
 }
 
 const FILES = 'abcdefgh';
@@ -81,6 +83,8 @@ export class BoardView {
   private rightStart: string | null = null;
   private hover: string | null = null;
   private promoEl: HTMLElement | null = null;
+  /** Square that receives keyboard focus. */
+  private cursor = 'e2';
 
   constructor(
     root: HTMLElement,
@@ -104,13 +108,21 @@ export class BoardView {
     this.el.addEventListener('pointerup', (e) => this.onPointerUp(e));
     this.el.addEventListener('pointercancel', () => this.cancelDrag());
     this.el.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Mouse and touch never take keyboard focus, so ← → keep browsing the moves for pointer users.
+    this.el.addEventListener('mousedown', (e) => e.preventDefault());
+    this.el.addEventListener('keydown', (e) => this.onKeyDown(e));
   }
 
   private build(orientation: Color): void {
-    this.el.querySelectorAll('.square').forEach((n) => n.remove());
+    const hadFocus = this.hasFocus();
+    this.el.querySelectorAll('.board-row').forEach((n) => n.remove());
     this.squares.clear();
     this.pieces.clear();
     for (let row = 0; row < 8; row++) {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'board-row';
+      rowEl.setAttribute('role', 'row');
+      this.el.appendChild(rowEl);
       for (let col = 0; col < 8; col++) {
         const file = orientation === 'w' ? col : 7 - col;
         const rank = orientation === 'w' ? 7 - row : row;
@@ -119,7 +131,7 @@ export class BoardView {
         sq.className = `square ${(file + rank) % 2 === 0 ? 'dark' : 'light'}`;
         sq.dataset.square = name;
         sq.setAttribute('role', 'gridcell');
-        sq.setAttribute('aria-label', name);
+        sq.tabIndex = name === this.cursor ? 0 : -1;
         if (col === 0) {
           const r = document.createElement('span');
           r.className = 'coord rank';
@@ -132,12 +144,70 @@ export class BoardView {
           f.textContent = FILES[file];
           sq.appendChild(f);
         }
-        this.el.appendChild(sq);
+        rowEl.appendChild(sq);
         this.squares.set(name, sq);
       }
     }
     this.el.appendChild(this.svg);
     this.orientation = orientation;
+    if (hadFocus) this.squares.get(this.cursor)?.focus();
+  }
+
+  private hasFocus(): boolean {
+    return document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('square');
+  }
+
+  /** Arrow keys move a cursor over the squares; Enter or Space picks up and drops a piece. */
+  private onKeyDown(e: KeyboardEvent): void {
+    const sq = (e.target as HTMLElement).closest<HTMLElement>('.square')?.dataset.square;
+    if (!sq || this.promoEl || e.ctrlKey || e.metaKey || e.altKey) return;
+    const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[e.key];
+    if (step) {
+      const flip = this.orientation === 'b' ? -1 : 1;
+      const [f, r] = coordsOf(sq);
+      const nf = f + step[0] * flip;
+      const nr = r + step[1] * flip;
+      if (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) this.moveCursor(squareName(nf, nr));
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      if (!e.repeat) this.activate(sq);
+    } else if (e.key === 'Escape' && this.selected) {
+      this.selected = null;
+      this.renderSelection();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  private moveCursor(sq: string): void {
+    const old = this.squares.get(this.cursor);
+    if (old) old.tabIndex = -1;
+    this.cursor = sq;
+    const el = this.squares.get(sq);
+    if (el) {
+      el.tabIndex = 0;
+      el.focus();
+    }
+  }
+
+  private activate(sq: string): void {
+    const from = this.selected;
+    if (from && from !== sq && this.targetsOf(from).some((m) => m.to === sq)) {
+      this.selected = null;
+      this.renderSelection();
+      this.cb.onMove(from, sq);
+      return;
+    }
+    if (from !== sq && this.targetsOf(sq).length > 0) this.selected = sq;
+    else {
+      if (!from) this.cb.onIllegal?.();
+      this.selected = null;
+    }
+    this.renderSelection();
+  }
+
+  /** True while the promotion picker is open. */
+  get picking(): boolean {
+    return this.promoEl !== null;
   }
 
   render(r: BoardRender): void {
@@ -158,9 +228,6 @@ export class BoardView {
         p.className = `piece ${want}`;
         p.setAttribute('aria-hidden', 'true');
         sqEl.appendChild(p);
-        sqEl.setAttribute('aria-label', `${name} ${want}`);
-      } else {
-        sqEl.setAttribute('aria-label', name);
       }
     }
     this.pieces = next;
@@ -211,7 +278,10 @@ export class BoardView {
     const showDots = this.state?.showLegal ?? true;
     for (const [name, sqEl] of this.squares) {
       sqEl.classList.toggle('selected', name === this.selected);
+      sqEl.setAttribute('aria-selected', String(name === this.selected));
       const t = targets.find((m) => m.to === name);
+      const piece = this.pieces.get(name) ?? null;
+      sqEl.setAttribute('aria-label', this.cb.describe?.(name, piece, !!t) ?? `${name} ${piece ?? ''}`);
       sqEl.classList.toggle('target', showDots && !!t && !this.pieces.has(name));
       sqEl.classList.toggle('target-capture', showDots && !!t && this.pieces.has(name));
       sqEl.classList.toggle('hover', !!this.drag && name === this.hover && !!t);
@@ -293,7 +363,8 @@ export class BoardView {
     if (!d || e.pointerId !== d.pointerId) return;
     if (!d.ghost) {
       if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 5) return;
-      const size = d.pieceEl.getBoundingClientRect().width;
+      // Under a finger the piece is enlarged and lifted so that it stays visible.
+      const size = d.pieceEl.getBoundingClientRect().width * (e.pointerType === 'touch' ? 1.7 : 1);
       const g = d.pieceEl.cloneNode() as HTMLElement;
       g.classList.add('ghost');
       g.style.width = g.style.height = `${size}px`;
@@ -302,7 +373,7 @@ export class BoardView {
       d.pieceEl.classList.add('dragging');
     }
     const size = d.ghost.getBoundingClientRect().width;
-    d.ghost.style.transform = `translate(${e.clientX - size / 2}px, ${e.clientY - size / 2}px)`;
+    d.ghost.style.transform = `translate(${e.clientX - size / 2}px, ${e.clientY - size * (e.pointerType === 'touch' ? 0.95 : 0.5)}px)`;
     const over = this.squareAt(e.clientX, e.clientY);
     if (over !== this.hover) {
       this.hover = over;
@@ -361,6 +432,7 @@ export class BoardView {
   /** Shows the promotion picker on the target square; resolves to the chosen piece or null. */
   choosePromotion(to: string, color: Color, label: string): Promise<PieceKind | null> {
     this.promoEl?.remove();
+    const refocus = this.hasFocus();
     return new Promise((resolve) => {
       const [file] = coordsOf(to);
       const col = this.orientation === 'w' ? file : 7 - file;
@@ -374,6 +446,7 @@ export class BoardView {
         box.remove();
         this.promoEl = null;
         document.removeEventListener('keydown', onKey);
+        if (refocus) this.squares.get(this.cursor)?.focus();
         resolve(k);
       };
       const onKey = (e: KeyboardEvent) => {

@@ -17,7 +17,7 @@ describe('i18n', () => {
   });
   it('interpolates', () => {
     setLang('en');
-    expect(t('reviewing', { n: 5 })).toContain('move 5');
+    expect(t('reviewing', { move: '5. Nf3' })).toBe('Viewing 5. Nf3');
     setLang('vi');
     expect(t('loadError', { e: 'x' })).toBe('Không mở được: x');
   });

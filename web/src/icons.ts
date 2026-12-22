@@ -11,7 +11,9 @@ const P: Record<string, string> = {
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
   flip: '<path d="M7 4v16M7 4L3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4"/>',
-  half: '<path d="M5 19L19 5"/><text x="4" y="11" font-size="9" stroke="none" fill="currentColor" font-family="sans-serif">1</text><text x="13" y="21" font-size="9" stroke="none" fill="currentColor" font-family="sans-serif">2</text>',
+  half: '<text x="12" y="19" text-anchor="middle" font-size="20" font-weight="600" stroke="none" fill="currentColor" font-family="sans-serif">½</text>',
+  again: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>',
+  chart: '<path d="M4 19h16M4 15l5-5 4 3 7-8"/>',
   flag: '<path d="M4 22V4M4 4h12l-2 4 2 4H4"/>',
 };
 

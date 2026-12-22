@@ -5,10 +5,11 @@ import './style.css';
 import { BoardView, type Arrow } from './board';
 import { ChessClock } from './clock';
 import { CancelledError, EngineClient, buildGame, checkFen, engineVersion, loadRules, readState, ChessGame } from './engine';
-import { formatClock, formatNodes, formatScore, material, moveRows, onlyKing, whiteShare } from './format';
+import { formatClock, formatNodes, formatScore, formatScoreShort, material, moveRows, onlyKing, whiteShare } from './format';
 import { detectLang, s, setLang, t } from './i18n';
 import { installIcons } from './icons';
 import { installPieceStyles } from './pieces';
+import { GLYPH, NOTABLE_LOSS, graphPath, judge, lostChance, tally, type Judgement, type PlyEval } from './review';
 import { Sounds } from './sound';
 import {
   DEFAULT_SETUP,
@@ -23,10 +24,26 @@ import {
   type BoardTheme,
   type GameSetup,
   type Settings,
+  type TimeControl,
 } from './storage';
 import type { Color, GameState, Outcome, PieceKind, SearchInfo } from './types';
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+/** Thinking time per position when analysing a finished game. */
+const REVIEW_MS = 150;
+/** Second look at a position whose evaluation dropped right after it. */
+const REVIEW_DEEP_MS = 900;
+
+interface Review {
+  evals: (PlyEval | null)[];
+  marks: (Judgement | null)[];
+  done: boolean;
+}
+
+function timeKind(tc: TimeControl): string {
+  return tc.base === 0 ? 'none' : tc.base < 180 ? 'bullet' : tc.base < 600 ? 'blitz' : 'rapid';
+}
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -52,6 +69,11 @@ class App {
   quietResult = false;
   generation = 0;
   lastLowTimeBeep = 0;
+  /** The player asked to see the engine's line during a game against it. */
+  revealLine = false;
+  review: Review | null = null;
+  private reviewer: EngineClient | null = null;
+  private scrolledTo = '';
 
   board: BoardView;
   sounds = new Sounds();
@@ -63,6 +85,10 @@ class App {
     this.board = new BoardView($('board'), {
       onMove: (from, to) => void this.onUserMove(from, to),
       onIllegal: () => this.sounds.play('illegal'),
+      describe: (sq, piece, target) => {
+        const what = piece ? this.pieceName(piece) : s().emptySquare;
+        return `${sq}, ${what}${target ? `, ${s().canMoveHere}` : ''}`;
+      },
     });
   }
 
@@ -124,6 +150,8 @@ class App {
     this.player.cancel();
     this.analyst.cancel();
     this.player.reset();
+    this.clearReview();
+    this.revealLine = false;
     this.game?.free();
     this.game = game;
     this.setup = { ...setup, startFen: setup.startFen.trim() };
@@ -191,6 +219,7 @@ class App {
     if (this.over && this.isLive && this.resultShownFor !== this.resultKey()) {
       this.resultShownFor = this.resultKey();
       this.clock?.pause();
+      $<HTMLDialogElement>('dlg-confirm').close();
       if (!this.quietResult) {
         this.sounds.play('end');
         setTimeout(() => this.showResult(), 450);
@@ -232,6 +261,7 @@ class App {
     const move = this.live.legal.find((m) => m.uci === uci);
     if (!move) return;
     const mover = this.live.turn === 'w' ? 0 : 1;
+    this.clearReview();
     this.game.play(uci);
     this.moves.push(uci);
     this.viewPly = this.moves.length;
@@ -240,6 +270,7 @@ class App {
     if (this.clock && this.moves.length > 2) this.clock.press(mover);
     this.generation++;
     this.refresh(this.settings.animation);
+    $('announce').textContent = t('played', { color: mover === 0 ? t('white') : t('black'), move: move.san });
     this.playMoveSound(move.san, move.capture, move.castle, move.promotion !== null);
   }
 
@@ -341,6 +372,7 @@ class App {
       while (n < this.moves.length && turnAfter(this.moves.length - n) !== (humanIsWhite ? 'w' : 'b'));
       if (turnAfter(this.moves.length - n) !== (humanIsWhite ? 'w' : 'b')) return;
     }
+    this.clearReview();
     for (let i = 0; i < n; i++) {
       this.game.undo();
       this.moves.pop();
@@ -378,9 +410,9 @@ class App {
     }
   }
 
-  resign(): void {
+  async resign(): Promise<void> {
     if (this.over || this.moves.length === 0) return;
-    if (!confirm(t('resignConfirm'))) return;
+    if (!(await this.confirm(t('resignConfirm'), t('resignNote'), t('resign'))) || this.over) return;
     const loser: Color = this.setup.mode === 'ai' ? this.setup.human : this.live.turn;
     const winner = loser === 'w' ? 'black' : 'white';
     this.forced = { code: 'resign', winner, result: winner === 'white' ? '1-0' : '0-1' };
@@ -390,7 +422,7 @@ class App {
     this.refresh(false);
   }
 
-  offerDraw(): void {
+  async offerDraw(): Promise<void> {
     if (this.over || this.moves.length === 0) return;
     if (this.setup.mode === 'ai') {
       // The computer accepts when its own evaluation is clearly worse.
@@ -404,12 +436,159 @@ class App {
       this.toast(t('drawAccepted'));
     } else if (this.setup.mode === 'watch') {
       return;
+    } else if (!(await this.confirm(t('drawConfirm'), t('drawNote'), t('drawYes'))) || this.over) {
+      return;
     }
     this.forced = { code: 'agreement', winner: null, result: '1/2-1/2' };
     this.player.cancel();
     this.aiThinking = false;
     this.generation++;
     this.refresh(false);
+  }
+
+  rematch(): void {
+    this.startGame(this.setup, [], null, null, this.flipped);
+  }
+
+  // --------------------------------------------------------------- review
+
+  private clearReview(): void {
+    this.reviewer?.dispose();
+    this.reviewer = null;
+    this.review = null;
+  }
+
+  /** Evaluates every position of the game, then marks the moves that lost ground. */
+  async analyse(): Promise<void> {
+    this.clearReview();
+    const moves = [...this.moves];
+    const n = moves.length;
+    if (n === 0) return;
+    const rv: Review = { evals: Array(n + 1).fill(null), marks: Array(n).fill(null), done: false };
+    const engine = new EngineClient();
+    this.review = rv;
+    this.reviewer = engine;
+    this.renderMoves();
+    this.renderReview();
+    const history = this.live.history;
+    const isWhite = (k: number) => history[k].color === 'white';
+    const search = async (ply: number, movetimeMs: number): Promise<PlyEval> => {
+      const r = await engine.think({
+        startFen: this.live.startFen,
+        moves: moves.slice(0, ply),
+        level: 10,
+        movetimeMs,
+        seed: 1,
+        useBook: false,
+      });
+      return { score: r.score, mate: r.mate, best: r.best, bestSan: r.san };
+    };
+    /** (Re)judges move k from the evaluations around it. */
+    const mark = (k: number) => {
+      const a = rv.evals[k];
+      const b = rv.evals[k + 1];
+      if (a && b) rv.marks[k] = judge(a, b, isWhite(k), moves[k]);
+    };
+    try {
+      for (let i = 0; i <= n; i++) {
+        const end = this.live.outcome;
+        if (i === n && end.code !== 'ongoing') {
+          // The rules decided the game: no search needed.
+          const score = end.winner === 'white' ? 10_000 : end.winner === 'black' ? -10_000 : 0;
+          rv.evals[i] = { score, mate: null, best: null, bestSan: null };
+        } else rv.evals[i] = await search(i, REVIEW_MS);
+        if (this.review !== rv) return;
+        const before = i > 0 ? rv.evals[i - 1] : null;
+        const after = rv.evals[i];
+        if (before && after) {
+          // A quick search can miss a refutation and even recommend the losing move
+          // itself, so look longer before blaming (or excusing) the player.
+          if (lostChance(before, after, isWhite(i - 1)) >= NOTABLE_LOSS) {
+            rv.evals[i - 1] = await search(i - 1, REVIEW_DEEP_MS);
+            if (this.review !== rv) return;
+            mark(i - 2);
+            mark(i - 1);
+            this.renderMoves(); // only when marks may have changed: rebuilding the list interrupts clicks
+          }
+        }
+        this.renderReview();
+      }
+      rv.done = true;
+      this.renderReview();
+    } catch (e) {
+      if (this.review !== rv) return;
+      this.review = null;
+      this.renderMoves();
+      this.renderReview();
+      if (!(e instanceof CancelledError)) this.toast(t('engineError', { e: String((e as Error)?.message ?? e) }));
+    } finally {
+      engine.dispose();
+      if (this.reviewer === engine) this.reviewer = null;
+    }
+  }
+
+  /** "12. Nf3" or "12… Nf6" for the move that led to `ply`. */
+  private moveLabel(ply: number): string {
+    if (ply === 0) return t('startPosition');
+    const row = moveRows(this.live.history, this.live.startFen).find((r) => r.white === ply - 1 || r.black === ply - 1);
+    const mark = this.review?.marks[ply - 1];
+    return `${row?.num}${row?.white === ply - 1 ? '.' : '…'} ${this.live.history[ply - 1].san}${mark ? GLYPH[mark] : ''}`;
+  }
+
+  private renderReview(): void {
+    const rv = this.review;
+    const n = this.moves.length;
+    const canAnalyse = n > 0 && (this.over || (this.setup.mode === 'pvp' && !this.clock && n >= 10));
+    $('post-game').hidden = !canAnalyse && !this.over;
+    $('btn-rematch').hidden = !this.over;
+    $('btn-analyse').hidden = !canAnalyse || !!rv?.done;
+    if (rv && !rv.done) {
+      const pct = Math.round((rv.evals.filter(Boolean).length / (n + 1)) * 100);
+      $('analyse-label').textContent = `${t('analysing', { n: pct })} · ${t('stop')}`;
+    } else $('analyse-label').textContent = t('analyse');
+    $('review').hidden = !rv;
+    if (!rv) return;
+
+    const svg = $('graph').querySelector('svg') as SVGSVGElement;
+    svg.setAttribute('viewBox', `0 0 ${n} 100`);
+    svg.setAttribute('aria-label', t('graphLabel'));
+    svg.querySelector('path')?.setAttribute('d', graphPath(rv.evals));
+    $('graph-cursor').style.left = `${(this.viewPly / n) * 100}%`;
+    $('graph-dots').innerHTML = rv.marks
+      .map((m, i) => {
+        const e = rv.evals[i + 1];
+        if (!m || m === 'inaccuracy' || !e) return '';
+        return `<i class="${m}" style="left:${((i + 1) / n) * 100}%;top:${100 - whiteShare(e.score, e.mate) * 100}%"></i>`;
+      })
+      .join('');
+
+    const mark = rv.marks[this.viewPly - 1];
+    const note = $('review-note');
+    if (mark) {
+      const best = rv.evals[this.viewPly - 1]?.bestSan;
+      note.textContent = `${this.moveLabel(this.viewPly)} ${s().judgement[mark]}.${best ? ` ${t('better', { move: best })}.` : ''}`;
+    } else if (rv.done) {
+      const sums = tally(rv.marks, this.live.history.map((h) => h.color));
+      const line = (c: 'white' | 'black') => {
+        const parts = (['blunder', 'mistake', 'inaccuracy'] as Judgement[])
+          .filter((k) => sums[c][k] > 0)
+          .map((k) => `${sums[c][k]} ${s().judgement[k].toLowerCase()}`);
+        return `<span><b>${t(c)}</b> ${parts.join(', ') || t('noErrors')}</span>`;
+      };
+      note.innerHTML = line('white') + line('black');
+    } else note.textContent = '';
+  }
+
+  private showGraphTip(ply: number | null): void {
+    const tip = $('graph-tip');
+    const e = ply === null ? null : this.review?.evals[ply];
+    tip.hidden = !e;
+    if (!e || ply === null) return;
+    const final = ply === this.moves.length && this.live.outcome.code !== 'ongoing';
+    tip.textContent = `${this.moveLabel(ply)}  ${final ? this.live.outcome.result : formatScore(e.score, e.mate)}`;
+    const frac = ply / this.moves.length;
+    tip.style.left = `${frac * 100}%`;
+    tip.style.translate = `${-frac * 100}% 0`;
   }
 
   setView(ply: number): void {
@@ -495,6 +674,7 @@ class App {
     this.renderPlayers();
     this.renderEngine();
     this.renderButtons();
+    this.renderReview();
   }
 
   private renderStatus(): void {
@@ -503,7 +683,7 @@ class App {
     let text: string;
     let cls = '';
     if (!this.isLive) {
-      text = t('reviewing', { n: this.viewPly });
+      text = t('reviewing', { move: this.moveLabel(this.viewPly) });
       cls = 'review';
     } else if (this.over) {
       const o = this.outcome;
@@ -520,7 +700,9 @@ class App {
       text = st.turn === 'w' ? t('whiteToMove') : t('blackToMove');
       if (st.inCheck) text += ` — ${t('check')}`;
     }
-    el.textContent = text;
+    // Only touch the live region when it changes, so screen readers do not repeat it.
+    if ($('status-text').textContent !== text) $('status-text').textContent = text;
+    $('btn-live').hidden = this.isLive;
     el.className = `status ${cls}`;
     const op = st.opening ?? this.live.opening;
     $('opening').textContent = op ? `${op.eco} · ${op.name}` : '';
@@ -538,26 +720,39 @@ class App {
     const ol = $('moves');
     const h = this.live.history;
     if (h.length === 0) {
+      this.scrolledTo = '';
       ol.innerHTML = `<li class="empty">${t('noMoves')}</li>`;
       return;
     }
     const rows = moveRows(h, this.live.startFen);
+    const mark = (i: number) => {
+      const m = this.review?.marks[i];
+      return m ? `<span class="glyph ${m}" title="${s().judgement[m]}">${GLYPH[m]}</span>` : '';
+    };
+    const focused = ol.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.ply : undefined;
     const cell = (i: number | undefined) =>
       i === undefined
         ? '<span class="mv empty"></span>'
-        : `<button type="button" class="mv${i + 1 === this.viewPly ? ' current' : ''}" data-ply="${i + 1}">${h[i].san}</button>`;
+        : `<button type="button" class="mv${i + 1 === this.viewPly ? ' current" aria-current="true' : ''}" data-ply="${i + 1}">${h[i].san}${mark(i)}</button>`;
     ol.innerHTML = rows
       .map((r) => `<li><span class="num">${r.num}.</span>${r.white === undefined ? '<span class="mv">…</span>' : cell(r.white)}${cell(r.black)}</li>`)
       .join('');
     if (this.over && this.isLive) ol.insertAdjacentHTML('beforeend', `<li class="result">${this.outcome.result}</li>`);
+    if (focused) ol.querySelector<HTMLElement>(`[data-ply="${focused}"]`)?.focus({ preventScroll: true });
+    // Follow the current move, but leave the list alone when only its marks changed.
+    const at = `${this.viewPly}/${h.length}/${this.over}`;
+    if (at === this.scrolledTo) return;
+    this.scrolledTo = at;
     // Scroll only the list (scrollIntoView would also scroll the page on phones).
     const cur = ol.querySelector<HTMLElement>('.current');
-    if (cur) {
-      const row = cur.parentElement as HTMLElement;
-      if (row.offsetTop < ol.scrollTop || row.offsetTop + row.offsetHeight > ol.scrollTop + ol.clientHeight) {
-        ol.scrollTop = row.offsetTop - ol.clientHeight / 2;
-      }
-    } else ol.scrollTop = ol.scrollHeight;
+    ol.scrollTop = cur ? cur.offsetTop - (ol.clientHeight - cur.offsetHeight) / 2 : 0;
+    ol.scrollLeft = cur ? cur.offsetLeft - (ol.clientWidth - cur.offsetWidth) / 2 : 0;
+  }
+
+  /** "wK" → "white king" in the current language. */
+  private pieceName(piece: string): string {
+    const color = (piece[0] === 'w' ? t('white') : t('black')).toLowerCase();
+    return t('pieceName', { color, piece: s().pieces[piece[1].toLowerCase()] });
   }
 
   private playerName(color: Color): string {
@@ -603,34 +798,35 @@ class App {
   }
 
   private renderEngine(): void {
-    const el = $('engine');
     const bar = $('evalbar');
     const info = this.analysis ?? (this.setup.level >= 7 ? this.aiInfo : null);
-    bar.hidden = !this.settings.evalBar;
+    const show = (white: number, label: string) => {
+      (bar.querySelector('.evalbar-fill') as HTMLElement).style.height = `${white * 100}%`;
+      const el = bar.querySelector('.evalbar-label') as HTMLElement;
+      el.textContent = label;
+      el.classList.toggle('for-white', white >= 0.5);
+    };
+    document.documentElement.classList.toggle('no-eval', !this.settings.evalBar);
     bar.classList.toggle('flipped', this.orientation === 'b');
-    if (this.over && this.isLive) {
+    const ended = this.over && this.isLive;
+    if (ended) {
       const w = this.outcome.winner;
-      (bar.querySelector('.evalbar-fill') as HTMLElement).style.height = `${w === 'white' ? 100 : w === 'black' ? 0 : 50}%`;
-      (bar.querySelector('.evalbar-label') as HTMLElement).textContent = this.outcome.result === '1/2-1/2' ? '½' : this.outcome.result;
-      el.innerHTML = '';
-      return;
-    } else if (info) {
-      const share = whiteShare(info.score, info.mate);
-      (bar.querySelector('.evalbar-fill') as HTMLElement).style.height = `${share * 100}%`;
-      (bar.querySelector('.evalbar-label') as HTMLElement).textContent = formatScore(info.score, info.mate);
-    }
-    if (!this.settings.evalBar) {
-      el.innerHTML = this.bookMove ? `<span class="muted">${t('engine')}: ${t('book')}</span>` : '';
-      return;
-    }
-    if (!info) {
-      el.innerHTML = this.bookMove ? `<span class="muted">${t('engine')}: ${t('book')}</span>` : '';
-      return;
-    }
-    const pv = info.pvSan.slice(0, 10).join(' ');
-    el.innerHTML = `<div class="engine-head"><strong class="score">${formatScore(info.score, info.mate)}</strong>
-      <span class="muted">${t('depth')} ${info.depth} · ${formatNodes(info.nodes)} ${t('nodes')}${info.nps ? ` · ${formatNodes(info.nps)}/s` : ''}</span></div>
-      <div class="pv">${pv}</div>`;
+      show(w === 'white' ? 1 : w === 'black' ? 0 : 0.5, w ? '1' : '½');
+    } else if (info) show(whiteShare(info.score, info.mate), formatScoreShort(info.score, info.mate));
+
+    const visible = !!info && this.settings.evalBar && !ended;
+    const book = this.bookMove && !visible && !ended;
+    $('engine').hidden = !visible && !book;
+    $('engine-score').textContent = visible ? formatScore(info.score, info.mate) : '';
+    $('engine-meta').textContent = visible
+      ? `${t('depth')} ${info.depth} · ${formatNodes(info.nodes)} ${t('nodes')}`
+      : book
+        ? `${t('engine')}: ${t('book')}`
+        : '';
+    // Naming the best move would play the game for the user, so it takes a click.
+    const secret = visible && this.setup.mode === 'ai' && !this.over && !this.revealLine;
+    $('engine-pv').textContent = !visible ? '' : secret ? t('lineHidden') : info.pvSan.slice(0, 10).join(' ');
+    $('btn-line').hidden = !secret;
   }
 
   private renderButtons(): void {
@@ -652,8 +848,7 @@ class App {
     $('result-reason').textContent = `${s().outcome[o.code]} · ${o.result}`;
     const icon = $('result-icon');
     icon.className = `result-trophy ${o.winner ? `piece ${o.winner === 'white' ? 'wK' : 'bK'}` : 'draw'}`;
-    const dlg = $('dlg-result') as HTMLDialogElement;
-    if (!dlg.open) dlg.showModal();
+    this.openDialog('dlg-result');
   }
 
   // ------------------------------------------------------------- settings
@@ -664,6 +859,7 @@ class App {
     document.documentElement.lang = st.lang;
     const dark = st.theme === 'dark' || (st.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#15171a' : '#f3f1ec');
     document.documentElement.dataset.board = st.board;
     this.sounds.enabled = st.sound;
     document.title = t('appName');
@@ -672,12 +868,26 @@ class App {
     });
     document.querySelectorAll<HTMLElement>('[data-i18n-title]').forEach((el) => {
       const v = (s() as unknown as Record<string, string>)[el.dataset.i18nTitle ?? ''] ?? '';
-      el.title = v;
+      el.title = el.dataset.key ? `${v} (${el.dataset.key})` : v;
       el.setAttribute('aria-label', v);
     });
     document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-i18n-placeholder]').forEach((el) => {
       el.placeholder = (s() as unknown as Record<string, string>)[el.dataset.i18nPlaceholder ?? ''] ?? '';
     });
+    $('moves').setAttribute('aria-label', t('moves'));
+    $('board').setAttribute('aria-label', t('board'));
+    const keys: [string, string][] = [
+      ['← →', t('scBrowse')],
+      ['Home End', t('scEnds')],
+      ['H', t('hint')],
+      ['F', t('flip')],
+      ['N', t('newGame')],
+      ['Ctrl+Z', t('undo')],
+      ['← ↑ ↓ → Enter', t('scBoard')],
+    ];
+    $('keys').innerHTML = keys
+      .map(([k, v]) => `<div><dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${v}</dd></div>`)
+      .join('');
     if (this.live) {
       $('about').textContent = t('about', { v: engineVersion() });
       this.render(false);
@@ -697,7 +907,30 @@ class App {
 
   // ------------------------------------------------------------- dialogs
 
+  /** Opens a dialog with a clean return value, so that Esc never repeats an earlier choice. */
+  private openDialog(id: string): HTMLDialogElement {
+    const dlg = $<HTMLDialogElement>(id);
+    dlg.returnValue = '';
+    if (!dlg.open) dlg.showModal();
+    return dlg;
+  }
+
+  private confirm(title: string, note: string, ok: string): Promise<boolean> {
+    $('confirm-title').textContent = title;
+    $('confirm-note').textContent = note;
+    $('confirm-ok').textContent = ok;
+    const dlg = this.openDialog('dlg-confirm');
+    return new Promise((resolve) => dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true }));
+  }
+
   private bindUi(): void {
+    document.querySelectorAll<HTMLDialogElement>('dialog').forEach((dlg) => {
+      dlg.querySelector('[data-close]')?.addEventListener('click', () => dlg.close());
+      // A press that starts and ends on the backdrop closes the dialog.
+      let onBackdrop = false;
+      dlg.addEventListener('pointerdown', (e) => (onBackdrop = e.target === dlg));
+      dlg.addEventListener('click', (e) => onBackdrop && e.target === dlg && dlg.close());
+    });
     $('btn-new').addEventListener('click', () => this.openNewGame());
     $('btn-settings').addEventListener('click', () => this.openSettings());
     $('btn-io').addEventListener('click', () => this.openIo());
@@ -708,8 +941,28 @@ class App {
       this.render(false);
       this.save();
     });
-    $('btn-resign').addEventListener('click', () => this.resign());
-    $('btn-draw').addEventListener('click', () => this.offerDraw());
+    $('btn-resign').addEventListener('click', () => void this.resign());
+    $('btn-draw').addEventListener('click', () => void this.offerDraw());
+    $('btn-live').addEventListener('click', () => this.setView(this.moves.length));
+    $('btn-rematch').addEventListener('click', () => this.rematch());
+    $('btn-analyse').addEventListener('click', () => {
+      if (!this.review) return void this.analyse();
+      this.clearReview();
+      this.renderMoves();
+      this.renderReview();
+    });
+    $('btn-line').addEventListener('click', () => {
+      this.revealLine = true;
+      this.renderEngine();
+    });
+    const graph = $('graph');
+    const plyAt = (e: MouseEvent) => {
+      const r = graph.getBoundingClientRect();
+      return Math.max(0, Math.min(this.moves.length, Math.round(((e.clientX - r.left) / r.width) * this.moves.length)));
+    };
+    graph.addEventListener('pointermove', (e) => this.showGraphTip(plyAt(e)));
+    graph.addEventListener('pointerleave', () => this.showGraphTip(null));
+    graph.addEventListener('click', (e) => this.setView(plyAt(e)));
     $('nav-first').addEventListener('click', () => this.setView(0));
     $('nav-prev').addEventListener('click', () => this.setView(this.viewPly - 1));
     $('nav-next').addEventListener('click', () => this.setView(this.viewPly + 1));
@@ -721,11 +974,13 @@ class App {
     $('dlg-result').addEventListener('close', () => {
       const v = ($('dlg-result') as HTMLDialogElement).returnValue;
       if (v === 'new') this.openNewGame();
+      else if (v === 'rematch') this.rematch();
+      else if (v === 'review') void this.analyse();
     });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applySettings());
 
     document.addEventListener('keydown', (e) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open]') || this.board.picking) return;
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowLeft') this.setView(this.viewPly - 1);
@@ -748,7 +1003,6 @@ class App {
 
   private bindNewGameDialog(): void {
     const form = $('form-new') as HTMLFormElement;
-    const sel = $('in-time') as HTMLSelectElement;
     const level = $('in-level') as HTMLInputElement;
     const updateLevel = () => {
       const n = Number(level.value);
@@ -771,7 +1025,7 @@ class App {
       const mode = (form.elements.namedItem('mode') as RadioNodeList).value as GameSetup['mode'];
       let color = (form.elements.namedItem('color') as RadioNodeList).value;
       if (color === 'random') color = Math.random() < 0.5 ? 'w' : 'b';
-      const tc = TIME_CONTROLS[Number(sel.value)] ?? TIME_CONTROLS[0];
+      const tc = TIME_CONTROLS[Number((form.elements.namedItem('time') as RadioNodeList).value)] ?? TIME_CONTROLS[0];
       const setup: GameSetup = {
         mode,
         human: color as Color,
@@ -797,19 +1051,19 @@ class App {
     const level = $('in-level') as HTMLInputElement;
     level.value = String(last.level);
     $('level-out').textContent = `${last.level} · ${s().levelNames[last.level - 1]}`;
-    const sel = $('in-time') as HTMLSelectElement;
-    sel.innerHTML = TIME_CONTROLS.map(
-      (tc, i) => `<option value="${i}">${tc.base === 0 ? t('unlimited') : `${tc.base / 60} + ${tc.inc}`}</option>`,
-    ).join('');
     const idx = TIME_CONTROLS.findIndex((tc) => tc.base === last.time.base && tc.inc === last.time.inc);
-    sel.value = String(Math.max(0, idx));
+    $('time-grid').innerHTML = TIME_CONTROLS.map(
+      (tc, i) => `<label><input type="radio" name="time" value="${i}"${i === Math.max(0, idx) ? ' checked' : ''} />
+        <strong>${tc.base === 0 ? '∞' : `${tc.base / 60}+${tc.inc}`}</strong><small>${s().timeKinds[timeKind(tc)]}</small></label>`,
+    ).join('');
+    $('replace-note').hidden = this.over || this.moves.length === 0;
     ($('in-fen') as HTMLInputElement).value = '';
     $('fen-error').textContent = '';
     ($('btn-start') as HTMLButtonElement).disabled = false;
     ($('in-book') as HTMLInputElement).checked = last.book;
     $('seg-color').hidden = last.mode !== 'ai';
     $('field-level').hidden = last.mode === 'pvp';
-    ($('dlg-new') as HTMLDialogElement).showModal();
+    this.openDialog('dlg-new');
   }
 
   private bindSettingsDialog(): void {
@@ -853,13 +1107,15 @@ class App {
     ($('set-queen') as HTMLInputElement).checked = st.autoQueen;
     document.querySelectorAll<HTMLElement>('[data-board-swatch]').forEach((b) => {
       b.classList.toggle('active', b.dataset.boardSwatch === st.board);
+      b.setAttribute('aria-pressed', String(b.dataset.boardSwatch === st.board));
       b.title = s().boards[b.dataset.boardSwatch ?? ''] ?? '';
+      b.setAttribute('aria-label', b.title);
     });
   }
 
   openSettings(): void {
     this.syncSettingsForm();
-    ($('dlg-settings') as HTMLDialogElement).showModal();
+    this.openDialog('dlg-settings');
   }
 
   private pgnText(): string {
@@ -941,7 +1197,7 @@ class App {
     ($('io-pgn') as HTMLTextAreaElement).value = this.pgnText();
     ($('io-paste') as HTMLTextAreaElement).value = '';
     $('io-error').textContent = '';
-    ($('dlg-io') as HTMLDialogElement).showModal();
+    this.openDialog('dlg-io');
   }
 
   private toastTimer = 0;

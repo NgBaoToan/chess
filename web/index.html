@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="Cờ Vua: play chess against a Rust engine compiled to WebAssembly. Works offline." />
-    <meta name="theme-color" content="#1b1f24" />
+    <meta name="theme-color" content="#f3f1ec" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Cờ Vua</title>
@@ -20,14 +20,14 @@
           </div>
         </div>
         <nav class="top-actions">
-          <button id="btn-new" class="btn primary" type="button"><span data-icon="plus"></span><span data-i18n="newGame"></span></button>
-          <button id="btn-io" class="btn" type="button"><span data-icon="file"></span><span data-i18n="importExport"></span></button>
+          <button id="btn-new" class="btn primary" type="button" data-i18n-title="newGame" data-key="N"><span data-icon="plus"></span><span data-i18n="newGame"></span></button>
+          <button id="btn-io" class="btn" type="button" data-i18n-title="importExport"><span data-icon="file"></span><span data-i18n="importExport"></span></button>
           <button id="btn-settings" class="btn icon-only" type="button" data-i18n-title="settings"><span data-icon="gear"></span></button>
         </nav>
       </header>
 
       <main class="layout">
-        <section class="board-area" aria-label="Board">
+        <section class="board-area">
           <div class="player-card" id="card-top"></div>
           <div class="board-wrap">
             <div class="evalbar" id="evalbar" aria-hidden="true">
@@ -40,27 +40,46 @@
         </section>
 
         <aside class="side-panel">
-          <div class="status" id="status" role="status" aria-live="polite"></div>
+          <div class="status" id="status">
+            <span id="status-text" role="status"></span>
+            <button class="btn small" id="btn-live" type="button" data-i18n="backToGame" hidden></button>
+          </div>
+          <div class="post-game" id="post-game" hidden>
+            <button class="btn primary" id="btn-rematch" type="button"><span data-icon="again"></span><span data-i18n="rematch"></span></button>
+            <button class="btn" id="btn-analyse" type="button"><span data-icon="chart"></span><span id="analyse-label"></span></button>
+          </div>
+          <div class="review" id="review" hidden>
+            <div class="graph" id="graph">
+              <svg viewBox="0 0 1 100" preserveAspectRatio="none" role="img"><path /></svg>
+              <i class="graph-mid"></i>
+              <div class="graph-dots" id="graph-dots"></div>
+              <i class="graph-cursor" id="graph-cursor"></i>
+              <span class="graph-tip" id="graph-tip" hidden></span>
+            </div>
+            <p class="review-note" id="review-note"></p>
+          </div>
           <div class="opening" id="opening"></div>
           <div class="moves-box">
-            <h2 data-i18n="moves"></h2>
             <ol class="moves" id="moves"></ol>
           </div>
           <div class="nav-controls">
             <button class="btn icon-only" id="nav-first" type="button" data-i18n-title="first"><span data-icon="first"></span></button>
-            <button class="btn icon-only" id="nav-prev" type="button" data-i18n-title="prev"><span data-icon="prev"></span></button>
-            <button class="btn icon-only" id="nav-next" type="button" data-i18n-title="next"><span data-icon="next"></span></button>
+            <button class="btn icon-only" id="nav-prev" type="button" data-i18n-title="prev" data-key="←"><span data-icon="prev"></span></button>
+            <button class="btn icon-only" id="nav-next" type="button" data-i18n-title="next" data-key="→"><span data-icon="next"></span></button>
             <button class="btn icon-only" id="nav-last" type="button" data-i18n-title="last"><span data-icon="last"></span></button>
           </div>
-          <div class="game-controls">
-            <button class="btn" id="btn-undo" type="button"><span data-icon="undo"></span><span data-i18n="undo"></span></button>
-            <button class="btn" id="btn-hint" type="button"><span data-icon="bulb"></span><span data-i18n="hint"></span></button>
-            <button class="btn" id="btn-flip" type="button"><span data-icon="flip"></span><span data-i18n="flip"></span></button>
-            <button class="btn" id="btn-draw" type="button"><span data-icon="half"></span><span data-i18n="draw"></span></button>
-            <button class="btn danger" id="btn-resign" type="button"><span data-icon="flag"></span><span data-i18n="resign"></span></button>
+          <div class="engine-panel" id="engine" hidden>
+            <div class="engine-head"><strong class="score" id="engine-score"></strong><span class="muted" id="engine-meta"></span></div>
+            <div class="pv" id="engine-pv"></div>
+            <button class="link" id="btn-line" type="button" data-i18n="showLine" hidden></button>
           </div>
-          <div class="engine-panel" id="engine" aria-live="off"></div>
-          <p class="shortcuts" data-i18n="shortcuts"></p>
+          <div class="toolbar">
+            <button class="tool" id="btn-undo" type="button" data-i18n-title="undo" data-key="Ctrl+Z"><span data-icon="undo"></span><span data-i18n="undo"></span></button>
+            <button class="tool" id="btn-hint" type="button" data-i18n-title="hint" data-key="H"><span data-icon="bulb"></span><span data-i18n="hint"></span></button>
+            <button class="tool" id="btn-flip" type="button" data-i18n-title="flip" data-key="F"><span data-icon="flip"></span><span data-i18n="flip"></span></button>
+            <button class="tool" id="btn-draw" type="button" data-i18n-title="draw"><span data-icon="half"></span><span data-i18n="draw"></span></button>
+            <button class="tool danger" id="btn-resign" type="button" data-i18n-title="resign"><span data-icon="flag"></span><span data-i18n="resign"></span></button>
+          </div>
         </aside>
       </main>
 
@@ -70,9 +89,9 @@
       </footer>
     </div>
 
-    <dialog id="dlg-new" class="dialog">
+    <dialog id="dlg-new" class="dialog" aria-labelledby="h-new">
       <form method="dialog" id="form-new">
-        <h2 data-i18n="newGame"></h2>
+        <h2 id="h-new" data-i18n="newGame"></h2>
         <fieldset class="segmented" id="seg-mode">
           <legend data-i18n="mode"></legend>
           <label><input type="radio" name="mode" value="ai" /><span data-i18n="modeAi"></span></label>
@@ -88,27 +107,32 @@
         <div class="field" id="field-level">
           <label for="in-level"><span data-i18n="level"></span>: <strong id="level-out"></strong></label>
           <input type="range" id="in-level" name="level" min="1" max="10" step="1" />
+          <div class="range-ends" aria-hidden="true"><span data-i18n="weaker"></span><span data-i18n="stronger"></span></div>
         </div>
-        <div class="field">
-          <label for="in-time" data-i18n="timeControl"></label>
-          <select id="in-time" name="time"></select>
-        </div>
-        <div class="field">
-          <label for="in-fen" data-i18n="startFen"></label>
-          <input type="text" id="in-fen" name="fen" spellcheck="false" autocomplete="off" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" />
-          <small class="error" id="fen-error"></small>
-        </div>
-        <label class="check"><input type="checkbox" id="in-book" name="book" /><span data-i18n="openingBook"></span></label>
+        <fieldset>
+          <legend data-i18n="timeControl"></legend>
+          <div class="time-grid" id="time-grid"></div>
+        </fieldset>
+        <details class="more" id="new-more">
+          <summary data-i18n="moreOptions"></summary>
+          <div class="field">
+            <label for="in-fen" data-i18n="startFen"></label>
+            <input type="text" id="in-fen" name="fen" spellcheck="false" autocomplete="off" aria-describedby="fen-error" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" />
+            <small class="error" id="fen-error" role="alert"></small>
+          </div>
+          <label class="check"><input type="checkbox" id="in-book" name="book" /><span data-i18n="openingBook"></span></label>
+        </details>
+        <p class="note" id="replace-note" data-i18n="replaceNote" hidden></p>
         <div class="dialog-actions">
-          <button class="btn" value="cancel" type="submit" formnovalidate data-i18n="cancel"></button>
+          <button class="btn" type="button" data-close data-i18n="cancel"></button>
           <button class="btn primary" value="start" id="btn-start" type="submit" data-i18n="start"></button>
         </div>
       </form>
     </dialog>
 
-    <dialog id="dlg-settings" class="dialog">
+    <dialog id="dlg-settings" class="dialog" aria-labelledby="h-settings">
       <form method="dialog">
-        <h2 data-i18n="settings"></h2>
+        <h2 id="h-settings" data-i18n="settings"></h2>
         <div class="field">
           <label for="set-lang" data-i18n="language"></label>
           <select id="set-lang"><option value="vi">Tiếng Việt</option><option value="en">English</option></select>
@@ -131,15 +155,19 @@
         <label class="check"><input type="checkbox" id="set-anim" /><span data-i18n="animation"></span></label>
         <label class="check"><input type="checkbox" id="set-eval" /><span data-i18n="showEval"></span></label>
         <label class="check"><input type="checkbox" id="set-queen" /><span data-i18n="autoQueen"></span></label>
+        <details class="more keys-only">
+          <summary data-i18n="shortcuts"></summary>
+          <dl class="keys" id="keys"></dl>
+        </details>
         <div class="dialog-actions">
           <button class="btn primary" value="close" type="submit" data-i18n="close"></button>
         </div>
       </form>
     </dialog>
 
-    <dialog id="dlg-io" class="dialog wide">
+    <dialog id="dlg-io" class="dialog wide" aria-labelledby="h-io">
       <form method="dialog">
-        <h2 data-i18n="importExport"></h2>
+        <h2 id="h-io" data-i18n="importExport"></h2>
         <div class="field">
           <div class="field-head"><label for="io-fen" data-i18n="fen"></label><button class="btn small" type="button" id="io-copy-fen" data-i18n="copy"></button></div>
           <input type="text" id="io-fen" readonly spellcheck="false" />
@@ -157,7 +185,7 @@
         <div class="field">
           <label for="io-paste" data-i18n="load"></label>
           <textarea id="io-paste" rows="5" spellcheck="false" data-i18n-placeholder="pasteHere"></textarea>
-          <small class="error" id="io-error"></small>
+          <small class="error" id="io-error" role="alert"></small>
         </div>
         <div class="dialog-actions">
           <button class="btn" value="close" type="submit" data-i18n="close"></button>
@@ -166,19 +194,32 @@
       </form>
     </dialog>
 
-    <dialog id="dlg-result" class="dialog small">
+    <dialog id="dlg-result" class="dialog small" aria-labelledby="result-title">
       <form method="dialog">
         <div class="result-trophy" id="result-icon"></div>
         <h2 id="result-title"></h2>
         <p id="result-reason"></p>
         <div class="dialog-actions">
-          <button class="btn" value="review" type="submit" data-i18n="review"></button>
-          <button class="btn primary" value="new" type="submit" data-i18n="newGame"></button>
+          <button class="btn primary" value="rematch" type="submit"><span data-icon="again"></span><span data-i18n="rematch"></span></button>
+          <button class="btn" value="review" type="submit"><span data-icon="chart"></span><span data-i18n="analyse"></span></button>
+          <button class="btn" value="new" type="submit"><span data-icon="plus"></span><span data-i18n="newGame"></span></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-confirm" class="dialog small" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p class="muted" id="confirm-note"></p>
+        <div class="dialog-actions">
+          <button class="btn" type="button" data-close data-i18n="cancel"></button>
+          <button class="btn primary" value="ok" type="submit" id="confirm-ok"></button>
         </div>
       </form>
     </dialog>
 
     <div class="toast" id="toast" role="alert" hidden></div>
+    <div class="sr-only" id="announce" aria-live="polite"></div>
     <noscript>This app needs JavaScript and WebAssembly.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
