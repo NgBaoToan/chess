@@ -18,20 +18,25 @@
           <button class="link" type="button" id="auth-lang"></button>
         </div>
         <h2 id="auth-title"></h2>
-        <p class="note" data-i18n="authNote"></p>
+        <p class="note" id="auth-note"></p>
         <div class="field">
           <label for="auth-user" data-i18n="username"></label>
           <input type="text" id="auth-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24" aria-describedby="auth-user-hint auth-error" />
           <small class="note" id="auth-user-hint" data-i18n="usernameHint"></small>
         </div>
+        <div class="field" id="auth-code-field" hidden>
+          <label for="auth-code" data-i18n="recoveryCode"></label>
+          <input type="text" id="auth-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="auth-error" />
+        </div>
         <div class="field">
-          <label for="auth-pass" data-i18n="password"></label>
+          <label for="auth-pass" id="auth-pass-label"></label>
           <input type="password" id="auth-pass" name="password" aria-describedby="auth-pass-hint auth-error" />
           <small class="note" id="auth-pass-hint" data-i18n="passwordHint"></small>
         </div>
         <label class="check"><input type="checkbox" id="auth-show" /><span data-i18n="showPassword"></span></label>
         <p class="error" id="auth-error" role="alert"></p>
         <button class="btn primary" type="submit" id="auth-submit"></button>
+        <button class="link" type="button" id="auth-forgot" data-i18n="forgot"></button>
         <button class="link" type="button" id="auth-switch"></button>
       </form>
     </section>
@@ -238,9 +243,51 @@
         <h2 id="account-title"></h2>
         <h3 data-i18n="finishedGames"></h3>
         <div class="game-list" id="game-list"></div>
+        <details class="manage">
+          <summary data-i18n="manageAccount"></summary>
+          <div class="manage-actions">
+            <button class="btn" type="button" data-manage="password" data-i18n="changePassword"></button>
+            <button class="btn" type="button" data-manage="recovery" data-i18n="newCode"></button>
+            <button class="btn danger" type="button" data-manage="delete" data-i18n="deleteAccount"></button>
+          </div>
+        </details>
         <div class="dialog-actions">
           <button class="btn danger" type="button" id="btn-signout" data-i18n="signOut"></button>
           <button class="btn primary" value="close" type="submit" data-i18n="close"></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-manage" class="dialog small" aria-labelledby="manage-title">
+      <form id="form-manage" class="account-form" novalidate>
+        <h2 id="manage-title"></h2>
+        <p class="muted" id="manage-note"></p>
+        <input type="text" id="manage-user" autocomplete="username" readonly hidden />
+        <div class="field">
+          <label for="manage-pass" data-i18n="currentPassword"></label>
+          <input type="password" id="manage-pass" autocomplete="current-password" aria-describedby="manage-error" />
+        </div>
+        <div class="field" id="manage-new-field">
+          <label for="manage-new" data-i18n="newPassword"></label>
+          <input type="password" id="manage-new" autocomplete="new-password" aria-describedby="manage-new-hint manage-error" />
+          <small class="note" id="manage-new-hint" data-i18n="passwordHint"></small>
+        </div>
+        <p class="error" id="manage-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button class="btn" type="button" data-close data-i18n="cancel"></button>
+          <button class="btn primary" type="submit" id="manage-ok"></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-code" class="dialog small" aria-labelledby="code-title">
+      <form method="dialog">
+        <h2 id="code-title" data-i18n="recoveryCode"></h2>
+        <p class="muted" data-i18n="codeNote"></p>
+        <output class="recovery-code" id="code-text"></output>
+        <div class="dialog-actions">
+          <button class="btn" type="button" id="code-copy" data-i18n="copyCode"></button>
+          <button class="btn primary" value="ok" type="submit" data-i18n="codeSaved"></button>
         </div>
       </form>
     </dialog>

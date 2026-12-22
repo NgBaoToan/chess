@@ -159,7 +159,6 @@ Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
   service worker lưu `/api/`.
 - **Web:** qua `chess-server` thì phải đăng nhập mới chơi được; trên trang tĩnh (GitHub Pages) vẫn chơi như cũ, không có tài khoản.
 - **Mất mạng:** người đã đăng nhập vẫn chơi tiếp; ván xong được giữ lại và gửi lên khi có mạng. Ván dở mới hơn được ưu tiên.
-- **Chưa có:** đổi hoặc đặt lại mật khẩu, xóa tài khoản, giới hạn số tài khoản tạo mới.
 - **Biên dịch:** SQLite cần trình biên dịch C (`gcc` với toolchain GNU, Build Tools với MSVC).
 
 ## 13. Xem lại ván (22/12/2026)
@@ -167,7 +166,14 @@ Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
 - Bỏ thanh đánh giá cạnh bàn cờ. Khi ván kết thúc, hoặc khi mở ván từ mục Tài khoản, phần **Xem lại ván** tự mở và phân tích.
 - Thanh tỉ lệ thắng và biểu đồ dùng chung một công thức (`winChance`), nên luôn khớp nhau ở nước đang xem.
 
-## 14. Hướng phát triển tiếp
+## 14. Quản lý tài khoản (22/12/2026)
+
+- Đổi mật khẩu, tạo mã khôi phục mới và xóa tài khoản, đều phải nhập lại mật khẩu hiện tại.
+- Quên mật khẩu: dùng mã khôi phục 100 bit, chỉ hiện một lần, mỗi mã dùng được một lần; máy chủ chỉ lưu bản băm.
+- Giới hạn 10 tài khoản mới mỗi giờ cho một địa chỉ (`CLIENT_IP_HEADER` khi đứng sau proxy).
+- Cơ sở dữ liệu cũ tự nâng cấp khi khởi động; tài khoản cũ chưa có mã thì tạo trong **Quản lý tài khoản**.
+
+## 15. Hướng phát triển tiếp
 
 - Tìm kiếm đa luồng trong trình duyệt (cần header cross-origin isolation).
 - Đánh giá NNUE huấn luyện từ tự chơi.

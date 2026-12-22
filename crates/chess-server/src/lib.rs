@@ -11,7 +11,7 @@ pub mod accounts;
 pub mod db;
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
@@ -37,7 +37,8 @@ pub struct AppState {
     db: Db,
     /// Password hashing is deliberately expensive: this many at once, the rest wait.
     hashing: Arc<Semaphore>,
-    throttle: Arc<accounts::Throttle>,
+    limits: Arc<accounts::Limits>,
+    client_ip_header: Option<HeaderName>,
 }
 
 impl AppState {
@@ -46,8 +47,16 @@ impl AppState {
             permits: Arc::new(Semaphore::new(concurrency.max(1))),
             db,
             hashing: Arc::new(Semaphore::new(2)),
-            throttle: Arc::default(),
+            limits: Arc::default(),
+            client_ip_header: None,
         }
+    }
+
+    /// Header in which the reverse proxy passes on the visitor's address, such as `x-real-ip`.
+    /// Set it only if the proxy always overwrites or appends to that header.
+    pub fn client_ip_header(mut self, name: HeaderName) -> AppState {
+        self.client_ip_header = Some(name);
+        self
     }
 }
 

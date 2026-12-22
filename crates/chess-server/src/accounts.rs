@@ -8,8 +8,8 @@ use crate::db::{Db, GameRecord, User};
 use crate::{AppState, MAX_MOVES};
 use argon2::password_hash::{PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Argon2, PasswordHash};
-use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, State};
-use axum::http::{HeaderMap, StatusCode, header, request::Parts};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, State};
+use axum::http::{Extensions, HeaderMap, StatusCode, header, request::Parts};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -17,6 +17,7 @@ use chess_core::{Game, START_FEN};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -24,9 +25,7 @@ const COOKIE: &str = "chess_session";
 const SESSION_SECS: i64 = 30 * 24 * 3600;
 const MAX_BODY: usize = 64 * 1024;
 const LISTED_GAMES: u32 = 100;
-/// Wrong passwords allowed per user name before sign-in pauses.
-const MAX_FAILURES: u32 = 10;
-const FAILURE_WINDOW: Duration = Duration::from_secs(10 * 60);
+const MAX_PASSWORD: usize = 256;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -34,6 +33,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
+        .route("/api/auth/password", post(change_password))
+        .route("/api/auth/recover", post(recover))
+        .route("/api/auth/recovery-code", post(replace_recovery_code))
+        .route("/api/auth/delete", post(delete_account))
         .route("/api/state", get(get_state).put(put_state))
         .route("/api/games", get(list_games))
         .route("/api/games/{id}", put(save_game))
@@ -76,6 +79,15 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> ApiResult<T> + Send + '
     tokio::task::spawn_blocking(f).await.unwrap_or_else(|e| Err(ApiError::Internal(e.to_string())))
 }
 
+/// Like `blocking`, for password hashing: only a few at once, the rest wait.
+async fn hashing<T: Send + 'static>(
+    state: &AppState,
+    f: impl FnOnce() -> ApiResult<T> + Send + 'static,
+) -> ApiResult<T> {
+    let _permit = state.hashing.acquire().await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    blocking(f).await
+}
+
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -110,23 +122,94 @@ fn verify_password(password: &str, stored: Option<&str>) -> ApiResult<bool> {
     Ok(Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok() && stored.is_some())
 }
 
-/// Counts recent wrong passwords per user name.
-#[derive(Default)]
-pub struct Throttle(Mutex<HashMap<String, (u32, Instant)>>);
+/// Counts recent attempts per key, such as a user name or an address.
+struct Throttle {
+    max: u32,
+    window: Duration,
+    recent: Mutex<HashMap<String, (u32, Instant)>>,
+}
 
 impl Throttle {
-    /// Counts an attempt before it is checked, so parallel guesses cannot slip past the limit.
-    fn attempt(&self, name: &str) -> bool {
-        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        map.retain(|_, (_, since)| since.elapsed() < FAILURE_WINDOW);
-        let entry = map.entry(name.to_ascii_lowercase()).or_insert((0, Instant::now()));
-        entry.0 += 1;
-        entry.0 <= MAX_FAILURES
+    fn new(max: u32, minutes: u64) -> Throttle {
+        Throttle { max, window: Duration::from_secs(minutes * 60), recent: Mutex::default() }
     }
 
-    fn clear(&self, name: &str) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(&name.to_ascii_lowercase());
+    /// Counts an attempt before it is checked, so parallel guesses cannot slip past the limit.
+    fn attempt(&self, key: &str) -> bool {
+        let mut map = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
+        map.retain(|_, (_, since)| since.elapsed() < self.window);
+        let entry = map.entry(key.to_ascii_lowercase()).or_insert((0, Instant::now()));
+        entry.0 += 1;
+        entry.0 <= self.max
     }
+
+    fn clear(&self, key: &str) {
+        self.recent.lock().unwrap_or_else(PoisonError::into_inner).remove(&key.to_ascii_lowercase());
+    }
+}
+
+pub struct Limits {
+    /// Wrong passwords per user name.
+    login: Throttle,
+    /// Wrong passwords of signed-in users. Apart from `login`, so that strangers
+    /// failing to sign in cannot keep the owner from changing the password.
+    confirm: Throttle,
+    /// Wrong recovery codes per user name.
+    recover: Throttle,
+    /// New accounts per address.
+    register: Throttle,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            login: Throttle::new(10, 10),
+            confirm: Throttle::new(10, 10),
+            recover: Throttle::new(10, 10),
+            register: Throttle::new(10, 60),
+        }
+    }
+}
+
+const TOO_MANY: ApiError = ApiError::Code(StatusCode::TOO_MANY_REQUESTS, "too-many-attempts");
+
+/// Whose address a registration counts against. An IPv6 network counts as one address.
+fn client_key(state: &AppState, headers: &HeaderMap, ext: &Extensions) -> String {
+    let passed_on = state.client_ip_header.as_ref().and_then(|name| {
+        // The last entry is the one our own proxy added; earlier ones can be made up.
+        headers.get_all(name).iter().next_back()?.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok()
+    });
+    let ip = passed_on.or_else(|| ext.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip()));
+    match ip.map(|ip| ip.to_canonical()) {
+        Some(IpAddr::V6(ip)) => format!("{:x?}", &ip.segments()[..4]),
+        Some(ip) => ip.to_string(),
+        None => "unknown".into(),
+    }
+}
+
+// -------------------------------------------------------- recovery codes
+
+/// 32 characters without I, L, O and U, which are easy to misread.
+const CODE_CHARS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// A new code of 100 random bits, such as `7K2M-...`. Too many to guess, so a fast hash is enough.
+fn new_recovery_code() -> ApiResult<String> {
+    let chars: Vec<char> = random::<20>()?.iter().map(|b| CODE_CHARS[usize::from(b % 32)] as char).collect();
+    Ok(chars.chunks(4).map(String::from_iter).collect::<Vec<_>>().join("-"))
+}
+
+/// Hashes a code as typed: case, spaces and dashes do not matter.
+fn recovery_hash(code: &str) -> Vec<u8> {
+    let plain: String = code
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            c => c,
+        })
+        .collect();
+    token_hash(&plain)
 }
 
 // -------------------------------------------------------------- sessions
@@ -168,16 +251,24 @@ impl FromRequestParts<AppState> for User {
 #[derive(Serialize)]
 struct UserJson {
     username: String,
+    /// Shown to the user once, whenever a new code replaces the old one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_code: Option<String>,
 }
 
-async fn sign_in(state: &AppState, headers: &HeaderMap, user: User, status: StatusCode) -> ApiResult<Response> {
+async fn sign_in(
+    state: &AppState,
+    headers: &HeaderMap,
+    user: User,
+    recovery_code: Option<String>,
+) -> ApiResult<Response> {
     let token: String = random::<32>()?.iter().map(|b| format!("{b:02x}")).collect();
     let hash = token_hash(&token);
     let db = state.db.clone();
     let id = user.id;
     blocking(move || Ok(db.create_session(&hash, id, now(), now() + SESSION_SECS)?)).await?;
     let set = [(header::SET_COOKIE, cookie(&token, SESSION_SECS, headers))];
-    Ok((status, set, Json(UserJson { username: user.username })).into_response())
+    Ok((set, Json(UserJson { username: user.username, recovery_code })).into_response())
 }
 
 // -------------------------------------------------------------- handlers
@@ -188,16 +279,20 @@ struct Credentials {
     password: String,
 }
 
-fn check_new(c: &Credentials) -> ApiResult<()> {
-    let name = c.username.as_bytes();
+fn check_username(name: &str) -> ApiResult<()> {
+    let name = name.as_bytes();
     let ok = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
     if !(3..=24).contains(&name.len()) || !name.iter().all(ok) {
         return Err(bad("bad-username"));
     }
-    if c.password.chars().count() < 8 {
+    Ok(())
+}
+
+fn check_new_password(password: &str) -> ApiResult<()> {
+    if password.chars().count() < 8 {
         return Err(bad("short-password"));
     }
-    if c.password.len() > 256 {
+    if password.len() > MAX_PASSWORD {
         return Err(bad("long-password"));
     }
     Ok(())
@@ -206,52 +301,155 @@ fn check_new(c: &Credentials) -> ApiResult<()> {
 /// Always 200, with `user: null` when signed out. The web app also uses it to
 /// find out whether this host has accounts at all.
 async fn me(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
-    let user = current_user(&state.db, &headers).await?.map(|u| UserJson { username: u.username });
+    let user = current_user(&state.db, &headers).await?.map(|u| UserJson { username: u.username, recovery_code: None });
     Ok(Json(serde_json::json!({ "user": user })).into_response())
 }
 
 async fn register(
     State(state): State<AppState>,
     headers: HeaderMap,
+    ext: Extensions,
     Json(c): Json<Credentials>,
 ) -> ApiResult<Response> {
-    check_new(&c)?;
+    check_username(&c.username)?;
+    check_new_password(&c.password)?;
+    let taken = || ApiError::Code(StatusCode::CONFLICT, "username-taken");
+    let (db, name) = (state.db.clone(), c.username.clone());
+    if blocking(move || Ok(db.find_user(&name)?)).await?.is_some() {
+        return Err(taken());
+    }
+    if !state.limits.register.attempt(&client_key(&state, &headers, &ext)) {
+        return Err(ApiError::Code(StatusCode::TOO_MANY_REQUESTS, "too-many-accounts"));
+    }
+    let code = new_recovery_code()?;
+    let recovery = recovery_hash(&code);
     let db = state.db.clone();
-    let _permit = state.hashing.acquire().await.map_err(|e| ApiError::Internal(e.to_string()))?;
-    let user = blocking(move || {
-        let taken = ApiError::Code(StatusCode::CONFLICT, "username-taken");
-        if db.find_user(&c.username)?.is_some() {
-            return Err(taken);
-        }
+    let user = hashing(&state, move || {
         let hash = hash_password(&c.password)?;
-        db.create_user(&c.username, &hash, now())?.ok_or(taken)
+        db.create_user(&c.username, &hash, &recovery, now())?.ok_or_else(taken)
     })
     .await?;
-    sign_in(&state, &headers, user, StatusCode::CREATED).await
+    let res = sign_in(&state, &headers, user, Some(code)).await?;
+    Ok((StatusCode::CREATED, res).into_response())
 }
 
 async fn login(State(state): State<AppState>, headers: HeaderMap, Json(c): Json<Credentials>) -> ApiResult<Response> {
     let wrong = ApiError::Code(StatusCode::UNAUTHORIZED, "wrong-credentials");
-    if c.username.len() > 24 || c.password.len() > 256 {
+    if c.username.len() > 24 || c.password.len() > MAX_PASSWORD {
         return Err(wrong);
     }
-    if !state.throttle.attempt(&c.username) {
-        return Err(ApiError::Code(StatusCode::TOO_MANY_REQUESTS, "too-many-attempts"));
+    if !state.limits.login.attempt(&c.username) {
+        return Err(TOO_MANY);
     }
+    let user = verify_user(&state, c).await?.ok_or(wrong)?;
+    state.limits.login.clear(&user.username);
+    sign_in(&state, &headers, user, None).await
+}
+
+async fn verify_user(state: &AppState, c: Credentials) -> ApiResult<Option<User>> {
     let db = state.db.clone();
-    let name = c.username.clone();
-    let user = {
-        let _permit = state.hashing.acquire().await.map_err(|e| ApiError::Internal(e.to_string()))?;
-        blocking(move || {
-            let found = db.find_user(&c.username)?;
-            let ok = verify_password(&c.password, found.as_ref().map(|(_, h)| h.as_str()))?;
-            Ok(found.filter(|_| ok).map(|(u, _)| u))
-        })
-        .await?
-        .ok_or(wrong)?
-    };
-    state.throttle.clear(&name);
-    sign_in(&state, &headers, user, StatusCode::OK).await
+    hashing(state, move || {
+        let found = db.find_user(&c.username)?;
+        let ok = verify_password(&c.password, found.as_ref().map(|(_, h)| h.as_str()))?;
+        Ok(found.filter(|_| ok).map(|(u, _)| u))
+    })
+    .await
+}
+
+/// Asks a signed-in user for the password again before a change to the account.
+/// 403 rather than 401: the session itself is fine.
+async fn confirm_password(state: &AppState, user: &User, password: String) -> ApiResult<()> {
+    let wrong = ApiError::Code(StatusCode::FORBIDDEN, "wrong-password");
+    if password.len() > MAX_PASSWORD {
+        return Err(wrong);
+    }
+    if !state.limits.confirm.attempt(&user.username) {
+        return Err(TOO_MANY);
+    }
+    verify_user(state, Credentials { username: user.username.clone(), password }).await?.ok_or(wrong)?;
+    state.limits.confirm.clear(&user.username);
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Confirmation {
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct PasswordChange {
+    password: String,
+    new_password: String,
+}
+
+/// Changes the password and signs out every other device.
+async fn change_password(
+    State(state): State<AppState>,
+    user: User,
+    headers: HeaderMap,
+    Json(c): Json<PasswordChange>,
+) -> ApiResult<Response> {
+    check_new_password(&c.new_password)?;
+    confirm_password(&state, &user, c.password).await?;
+    let (db, id) = (state.db.clone(), user.id);
+    hashing(&state, move || Ok(db.set_password(id, &hash_password(&c.new_password)?)?)).await?;
+    sign_in(&state, &headers, user, None).await
+}
+
+#[derive(Deserialize)]
+struct Recovery {
+    username: String,
+    code: String,
+    new_password: String,
+}
+
+/// Sets a new password with the recovery code, which is then replaced by a new one.
+async fn recover(State(state): State<AppState>, headers: HeaderMap, Json(c): Json<Recovery>) -> ApiResult<Response> {
+    check_new_password(&c.new_password)?;
+    // Unknown names, accounts without a code and wrong codes all look the same.
+    let wrong = || ApiError::Code(StatusCode::UNAUTHORIZED, "wrong-recovery");
+    if c.username.len() > 24 || c.code.len() > 64 {
+        return Err(wrong());
+    }
+    if !state.limits.recover.attempt(&c.username) {
+        return Err(TOO_MANY);
+    }
+    let old = recovery_hash(&c.code);
+    let (db, name, hash) = (state.db.clone(), c.username, old.clone());
+    let user = blocking(move || Ok(db.find_by_recovery(&name, &hash)?)).await?.ok_or_else(wrong)?;
+    let code = new_recovery_code()?;
+    let new = recovery_hash(&code);
+    let (db, id) = (state.db.clone(), user.id);
+    let done = hashing(&state, move || Ok(db.recover(id, &old, &hash_password(&c.new_password)?, &new)?)).await?;
+    if !done {
+        return Err(wrong());
+    }
+    state.limits.recover.clear(&user.username);
+    state.limits.login.clear(&user.username);
+    sign_in(&state, &headers, user, Some(code)).await
+}
+
+async fn replace_recovery_code(
+    State(state): State<AppState>,
+    user: User,
+    Json(c): Json<Confirmation>,
+) -> ApiResult<Json<UserJson>> {
+    confirm_password(&state, &user, c.password).await?;
+    let code = new_recovery_code()?;
+    let hash = recovery_hash(&code);
+    blocking(move || Ok(state.db.set_recovery(user.id, &hash)?)).await?;
+    Ok(Json(UserJson { username: user.username, recovery_code: Some(code) }))
+}
+
+async fn delete_account(
+    State(state): State<AppState>,
+    user: User,
+    headers: HeaderMap,
+    Json(c): Json<Confirmation>,
+) -> ApiResult<Response> {
+    confirm_password(&state, &user, c.password).await?;
+    blocking(move || Ok(state.db.delete_user(user.id)?)).await?;
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie("", 0, &headers))]).into_response())
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {

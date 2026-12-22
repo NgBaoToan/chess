@@ -7,6 +7,8 @@ services:
     #   disk: { name: data, mountPath: /data, sizeGB: 1 }
     plan: free
     healthCheckPath: /healthz
+    # Set CLIENT_IP_HEADER to the header Render sends the visitor's address in; otherwise all
+    # visitors share one limit of 10 new accounts per hour.
     envVars:
       - key: HOST
         value: 0.0.0.0

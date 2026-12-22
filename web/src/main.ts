@@ -203,27 +203,35 @@ class App {
   }
 
   private askSignIn(error: string): Promise<string> {
-    let action: 'login' | 'register' = 'login';
-    const show = () => {
-      const creating = action === 'register';
-      $('auth-title').textContent = $('auth-submit').textContent = creating ? t('signUp') : t('signIn');
-      $('auth-switch').textContent = creating ? t('toSignIn') : t('toSignUp');
-      $('auth-lang').textContent = this.settings.lang === 'vi' ? 'English' : 'Tiếng Việt';
-      $('auth-user-hint').hidden = $('auth-pass-hint').hidden = !creating;
-      $('auth-error').textContent = error ? (s().authErrors[error] ?? s().authErrors.internal) : '';
-      pass.autocomplete = creating ? 'new-password' : 'current-password';
-    };
+    let action: 'login' | 'register' | 'recover' = 'login';
     const name = $<HTMLInputElement>('auth-user');
+    const code = $<HTMLInputElement>('auth-code');
     const pass = $<HTMLInputElement>('auth-pass');
+    const show = () => {
+      const title = { login: t('signIn'), register: t('signUp'), recover: t('resetPassword') }[action];
+      $('auth-title').textContent = $('auth-submit').textContent = title;
+      $('auth-note').textContent = action === 'recover' ? t('resetNote') : t('authNote');
+      $('auth-pass-label').textContent = action === 'recover' ? t('newPassword') : t('password');
+      $('auth-switch').textContent = action === 'login' ? t('toSignUp') : t('toSignIn');
+      $('auth-lang').textContent = this.settings.lang === 'vi' ? 'English' : 'Tiếng Việt';
+      $('auth-forgot').hidden = action !== 'login';
+      $('auth-code-field').hidden = action !== 'recover';
+      $('auth-user-hint').hidden = action !== 'register';
+      $('auth-pass-hint').hidden = action === 'login';
+      $('auth-error').textContent = this.authError(error);
+      pass.autocomplete = action === 'login' ? 'current-password' : 'new-password';
+    };
+    const go = (to: typeof action) => {
+      action = to;
+      error = pass.value = code.value = '';
+      show();
+      (name.value && to === 'recover' ? code : name).focus();
+    };
     show();
     $('auth').hidden = false;
     name.focus();
-    $('auth-switch').onclick = () => {
-      action = action === 'login' ? 'register' : 'login';
-      error = '';
-      show();
-      name.focus();
-    };
+    $('auth-switch').onclick = () => go(action === 'login' ? 'register' : 'login');
+    $('auth-forgot').onclick = () => go('recover');
     $('auth-lang').onclick = () => {
       this.updateSettings({ lang: this.settings.lang === 'vi' ? 'en' : 'vi' });
       show();
@@ -236,19 +244,100 @@ class App {
         if (button.disabled) return;
         button.disabled = true;
         try {
-          const user = await account.signIn(action, name.value.trim(), pass.value);
-          pass.value = '';
+          const user = name.value.trim();
+          const done =
+            action === 'recover'
+              ? await account.recover(user, code.value, pass.value)
+              : await account.signIn(action, user, pass.value);
+          pass.value = code.value = '';
+          if (done.recovery_code) await this.showRecoveryCode(done.recovery_code);
           $('auth').hidden = true;
-          resolve(user);
+          resolve(done.username);
         } catch (err) {
           error = err instanceof account.ApiError ? err.code : 'internal';
           show();
-          (error === 'bad-username' || error === 'username-taken' ? name : pass).focus();
+          const wrong = error === 'wrong-recovery' ? code : error === 'bad-username' || error === 'username-taken' ? name : pass;
+          wrong.focus();
         } finally {
           button.disabled = false;
         }
       };
     });
+  }
+
+  private authError(code: string): string {
+    return code && (s().authErrors[code] ?? s().authErrors.internal);
+  }
+
+  /** Shows a new recovery code until the user confirms having saved it. */
+  private showRecoveryCode(code: string): Promise<void> {
+    $('code-text').textContent = code;
+    const dlg = this.openDialog('dlg-code');
+    return new Promise((resolve) => {
+      const closed = () => {
+        // Esc must not lose the only copy.
+        if (dlg.returnValue !== 'ok') return void dlg.showModal();
+        dlg.removeEventListener('close', closed);
+        $('code-text').textContent = '';
+        resolve();
+      };
+      dlg.addEventListener('close', closed);
+    });
+  }
+
+  /** Changes to the account that ask for the password again. */
+  private manage(action: 'password' | 'recovery' | 'delete'): void {
+    const pass = $<HTMLInputElement>('manage-pass');
+    const fresh = $<HTMLInputElement>('manage-new');
+    const button = $<HTMLButtonElement>('manage-ok');
+    const [title, note, ok] = {
+      password: [t('changePassword'), t('changePasswordNote'), t('changePassword')],
+      recovery: [t('newCode'), t('newCodeNote'), t('createCode')],
+      delete: [t('deleteAccount'), t('deleteNote'), t('deleteAccount')],
+    }[action];
+    $('manage-title').textContent = title;
+    $('manage-note').textContent = note;
+    button.textContent = ok;
+    $('manage-error').textContent = pass.value = fresh.value = '';
+    $<HTMLInputElement>('manage-user').value = this.user ?? '';
+    $('manage-new-field').hidden = action !== 'password';
+    $<HTMLDialogElement>('dlg-account').close();
+    const dlg = this.openDialog('dlg-manage');
+    pass.focus();
+    $('form-manage').onsubmit = async (e) => {
+      e.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        if (action === 'password') {
+          await account.changePassword(pass.value, fresh.value);
+          this.toast(t('passwordChanged'));
+        } else if (action === 'recovery') {
+          const { recovery_code } = await account.newRecoveryCode(pass.value);
+          if (recovery_code) void this.showRecoveryCode(recovery_code);
+        } else {
+          await account.deleteAccount(pass.value);
+          this.forget();
+        }
+        pass.value = fresh.value = '';
+        dlg.close();
+      } catch (err) {
+        this.checkSession(err);
+        const code = err instanceof account.ApiError ? err.code : 'internal';
+        $('manage-error').textContent = this.authError(code);
+        (code === 'short-password' || code === 'long-password' ? fresh : pass).focus();
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+
+  /** Clears this browser after the account is gone or signed out, and starts over. */
+  private forget(): void {
+    this.closing = true;
+    clearUserData();
+    saveOwner('');
+    location.reload();
   }
 
   /** Saves settings and the current game to the account shortly after they change. */
@@ -381,10 +470,7 @@ class App {
       this.toast(s().authErrors.network);
       return;
     }
-    this.closing = true;
-    clearUserData();
-    saveOwner('');
-    location.reload();
+    this.forget();
   }
 
   private registerServiceWorker(): void {
@@ -1207,6 +1293,9 @@ class App {
     $('btn-new').addEventListener('click', () => this.openNewGame());
     $('btn-account').addEventListener('click', () => void this.openAccount());
     $('btn-signout').addEventListener('click', () => void this.leave());
+    document.querySelectorAll<HTMLElement>('[data-manage]').forEach((b) => {
+      b.addEventListener('click', () => this.manage(b.dataset.manage as 'password' | 'recovery' | 'delete'));
+    });
     $('btn-settings').addEventListener('click', () => this.openSettings());
     $('btn-io').addEventListener('click', () => this.openIo());
     $('btn-undo').addEventListener('click', () => this.takeBack());
@@ -1431,6 +1520,7 @@ class App {
         /* clipboard unavailable */
       }
     };
+    $('code-copy').addEventListener('click', (e) => void copy($('code-text').textContent ?? '', e.currentTarget as HTMLElement));
     $('io-copy-fen').addEventListener('click', (e) => void copy(($('io-fen') as HTMLInputElement).value, e.currentTarget as HTMLElement));
     $('io-copy-pgn').addEventListener('click', (e) => void copy(($('io-pgn') as HTMLTextAreaElement).value, e.currentTarget as HTMLElement));
     $('io-download').addEventListener('click', () => {

@@ -111,6 +111,7 @@ The server listens on <http://127.0.0.1:8080> and reads these environment variab
 | `PORT` | `8080` | Port |
 | `DIST_DIR` | `web/dist` | Folder with the built web app |
 | `DATABASE_PATH` | `data/chess.db` | SQLite file with accounts and games; created if missing |
+| `CLIENT_IP_HEADER` | none | Header in which your reverse proxy passes on the visitor's address, such as `X-Real-IP`; used to limit new accounts |
 | `ENGINE_CONCURRENCY` | CPU count | Number of searches allowed at once |
 
 </details>
@@ -216,12 +217,19 @@ engine slots are busy. `GET /healthz` is available for health checks.
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/auth/register`, `/login`, `/logout` | Take `username` and `password` as JSON; the session is an `HttpOnly` cookie valid for 30 days |
+| `POST /api/auth/password`, `/recovery-code`, `/delete` | Change the password, get a new recovery code, or delete the account with all its data; each asks for the current `password` |
+| `POST /api/auth/recover` | Sets a `new_password` from `username` and recovery `code` |
 | `GET /api/auth/me` | The signed-in user, or `null` |
 | `GET`, `PUT /api/state` | Settings and the unfinished game |
 | `GET /api/games`, `PUT /api/games/{id}` | Finished games; the server replays each one before storing it and keeps the latest 1000 |
 
 Passwords are hashed with Argon2id, and only a hash of each session token is stored. After 10 wrong passwords, sign-in
-for that name pauses for 10 minutes. No email address is collected, so a forgotten password cannot be reset.
+for that name pauses for 10 minutes. No email address is collected: a recovery code, shown once at sign-up, is the only
+way to reset a forgotten password. Changing or resetting the password signs out all other devices.
+
+Each address can create 10 accounts per hour. Behind a reverse proxy every visitor appears to come from the proxy and
+shares that limit, so set `CLIENT_IP_HEADER`, but only to a header that the proxy itself always sets.
+
 Put the server behind HTTPS: the cookie is marked `Secure` when the proxy sends `X-Forwarded-Proto: https`.
 
 ## Development
