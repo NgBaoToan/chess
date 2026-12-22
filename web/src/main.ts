@@ -6,11 +6,23 @@ import * as account from './account';
 import { BoardView, type Arrow } from './board';
 import { ChessClock } from './clock';
 import { CancelledError, EngineClient, buildGame, checkFen, engineVersion, loadRules, readState, ChessGame } from './engine';
-import { formatClock, formatNodes, formatScore, formatScoreShort, material, moveRows, onlyKing, whiteShare } from './format';
-import { detectLang, s, setLang, t } from './i18n';
+import { formatClock, formatNodes, formatScore, material, moveRows, onlyKing } from './format';
+import { s, setLang, t } from './i18n';
 import { installIcons } from './icons';
 import { installPieceStyles } from './pieces';
-import { GLYPH, NOTABLE_LOSS, graphPath, judge, lostChance, tally, type Judgement, type PlyEval } from './review';
+import {
+  DECIDED,
+  GLYPH,
+  NOTABLE_LOSS,
+  graphPath,
+  judge,
+  lostChance,
+  tally,
+  winChance,
+  winPercent,
+  type Judgement,
+  type PlyEval,
+} from './review';
 import { Sounds } from './sound';
 import {
   DEFAULT_SETUP,
@@ -102,7 +114,7 @@ class App {
   analyst = new EngineClient();
 
   constructor() {
-    this.settings = loadSettings(detectLang(navigator.language));
+    this.settings = loadSettings();
     this.board = new BoardView($('board'), {
       onMove: (from, to) => void this.onUserMove(from, to),
       onIllegal: () => this.sounds.play('illegal'),
@@ -167,7 +179,7 @@ class App {
     else if (host.kind === 'offline' && owner) {
       this.setUser(owner);
       return;
-    } else user = await this.askSignIn(owner === null ? 'register' : 'login', host.kind === 'offline' ? 'network' : '');
+    } else user = await this.askSignIn(host.kind === 'offline' ? 'network' : '');
 
     // Another person's games must not end up in this account.
     if (owner && owner !== user) clearUserData();
@@ -190,8 +202,8 @@ class App {
     document.documentElement.classList.add('signed-in');
   }
 
-  private askSignIn(first: 'login' | 'register', error: string): Promise<string> {
-    let action = first;
+  private askSignIn(error: string): Promise<string> {
+    let action: 'login' | 'register' = 'login';
     const show = () => {
       const creating = action === 'register';
       $('auth-title').textContent = $('auth-submit').textContent = creating ? t('signUp') : t('signIn');
@@ -356,6 +368,7 @@ class App {
       : null;
     const setup: GameSetup = { ...this.setup, mode: g.mode, human: g.human, level: g.level, time: { base: 0, inc: 0 }, startFen: g.start_fen };
     this.startGame(setup, g.moves, null, forced, undefined, g.id);
+    void this.analyse();
   }
 
   private async leave(): Promise<void> {
@@ -478,6 +491,7 @@ class App {
       if (!this.quietResult) {
         this.sounds.play('end');
         this.recordGame();
+        void this.analyse(); // the review is ready, or on its way, when the result closes
         setTimeout(() => this.showResult(), 450);
       }
     }
@@ -541,7 +555,7 @@ class App {
 
   private scheduleEngine(): void {
     const gen = this.generation;
-    // Live analysis for the eval bar.
+    // Live analysis of the position on the board.
     const fen = this.view.fen;
     if (this.settings.evalBar && this.view.outcome.code === 'ongoing' && !(this.forced && this.isLive)) {
       if (this.analysisFen !== fen) {
@@ -751,7 +765,7 @@ class App {
         const end = this.live.outcome;
         if (i === n && end.code !== 'ongoing') {
           // The rules decided the game: no search needed.
-          const score = end.winner === 'white' ? 10_000 : end.winner === 'black' ? -10_000 : 0;
+          const score = end.winner === 'white' ? DECIDED : end.winner === 'black' ? -DECIDED : 0;
           rv.evals[i] = { score, mate: null, best: null, bestSan: null };
         } else rv.evals[i] = await search(i, REVIEW_MS);
         if (this.review !== rv) return;
@@ -802,9 +816,15 @@ class App {
     if (rv && !rv.done) {
       const pct = Math.round((rv.evals.filter(Boolean).length / (n + 1)) * 100);
       $('analyse-label').textContent = `${t('analysing', { n: pct })} · ${t('stop')}`;
-    } else $('analyse-label').textContent = t('analyse');
+    } else $('analyse-label').textContent = t('review');
     $('review').hidden = !rv;
     if (!rv) return;
+
+    const now = rv.evals[this.viewPly];
+    const white = now ? winPercent(now) : null;
+    $('win-white').textContent = `${t('white')} ${white === null ? '–' : `${white}%`}`;
+    $('win-black').textContent = `${t('black')} ${white === null ? '–' : `${100 - white}%`}`;
+    $('win-fill').style.width = `${white ?? 50}%`;
 
     const svg = $('graph').querySelector('svg') as SVGSVGElement;
     svg.setAttribute('viewBox', `0 0 ${n} 100`);
@@ -815,7 +835,7 @@ class App {
       .map((m, i) => {
         const e = rv.evals[i + 1];
         if (!m || m === 'inaccuracy' || !e) return '';
-        return `<i class="${m}" style="left:${((i + 1) / n) * 100}%;top:${100 - whiteShare(e.score, e.mate) * 100}%"></i>`;
+        return `<i class="${m}" style="left:${((i + 1) / n) * 100}%;top:${100 - winChance(e) * 100}%"></i>`;
       })
       .join('');
 
@@ -842,7 +862,7 @@ class App {
     tip.hidden = !e;
     if (!e || ply === null) return;
     const final = ply === this.moves.length && this.live.outcome.code !== 'ongoing';
-    tip.textContent = `${this.moveLabel(ply)}  ${final ? this.live.outcome.result : formatScore(e.score, e.mate)}`;
+    tip.textContent = `${this.moveLabel(ply)}  ${final ? this.live.outcome.result : `${t('white')} ${winPercent(e)}%`}`;
     const frac = ply / this.moves.length;
     tip.style.left = `${frac * 100}%`;
     tip.style.translate = `${-frac * 100}% 0`;
@@ -1064,22 +1084,8 @@ class App {
   }
 
   private renderEngine(): void {
-    const bar = $('evalbar');
     const info = this.analysis ?? (this.setup.level >= 7 ? this.aiInfo : null);
-    const show = (white: number, label: string) => {
-      (bar.querySelector('.evalbar-fill') as HTMLElement).style.height = `${white * 100}%`;
-      const el = bar.querySelector('.evalbar-label') as HTMLElement;
-      el.textContent = label;
-      el.classList.toggle('for-white', white >= 0.5);
-    };
-    document.documentElement.classList.toggle('no-eval', !this.settings.evalBar);
-    bar.classList.toggle('flipped', this.orientation === 'b');
     const ended = this.over && this.isLive;
-    if (ended) {
-      const w = this.outcome.winner;
-      show(w === 'white' ? 1 : w === 'black' ? 0 : 0.5, w ? '1' : '½');
-    } else if (info) show(whiteShare(info.score, info.mate), formatScoreShort(info.score, info.mate));
-
     const visible = !!info && this.settings.evalBar && !ended;
     const book = this.bookMove && !visible && !ended;
     $('engine').hidden = !visible && !book;
@@ -1244,7 +1250,10 @@ class App {
       const v = ($('dlg-result') as HTMLDialogElement).returnValue;
       if (v === 'new') this.openNewGame();
       else if (v === 'rematch') this.rematch();
-      else if (v === 'review') void this.analyse();
+      else if (v === 'review') {
+        if (!this.review) void this.analyse();
+        $('review').scrollIntoView({ block: 'nearest' }); // below the board on phones
+      }
     });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applySettings());
 

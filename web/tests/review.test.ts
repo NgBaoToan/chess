@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { graphPath, judge, tally, winChance, type PlyEval } from '../src/review';
+import { graphPath, judge, tally, winChance, winPercent, type PlyEval } from '../src/review';
 
 const ev = (score: number, mate: number | null = null, best = 'a2a3'): PlyEval => ({ score, mate, best, bestSan: 'a3' });
 
@@ -19,6 +19,16 @@ describe('judge', () => {
   });
   it("never criticises the engine's own choice", () => {
     expect(judge(ev(0, null, 'e2e4'), ev(-900), true, 'e2e4')).toBeNull();
+  });
+});
+
+describe('winPercent', () => {
+  it('shows 0 and 100 only for decided positions', () => {
+    expect(winPercent(ev(0))).toBe(50);
+    expect(winPercent(ev(3000))).toBe(99);
+    expect(winPercent(ev(-3000))).toBe(1);
+    expect(winPercent(ev(0, 4))).toBe(100);
+    expect(winPercent(ev(-10_000))).toBe(0);
   });
 });
 

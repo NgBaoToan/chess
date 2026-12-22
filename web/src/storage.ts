@@ -16,6 +16,7 @@ export interface Settings {
   coords: boolean;
   legalHints: boolean;
   animation: boolean;
+  /** Live engine analysis. The name dates from the bar that used to go with it. */
   evalBar: boolean;
   autoQueen: boolean;
 }
@@ -57,7 +58,7 @@ const SETTINGS_KEY = 'rustchess.settings.v1';
 const GAME_KEY = 'rustchess.game.v1';
 
 export const DEFAULT_SETTINGS: Settings = {
-  lang: 'vi',
+  lang: 'en',
   theme: 'system',
   board: 'wood',
   sound: true,
@@ -190,7 +191,7 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-export function loadSettings(defaultLang: Lang): Settings {
+export function loadSettings(defaultLang: Lang = DEFAULT_SETTINGS.lang): Settings {
   const raw = readJson(SETTINGS_KEY);
   if (raw === null) return { ...DEFAULT_SETTINGS, lang: defaultLang };
   return sanitizeSettings(raw);

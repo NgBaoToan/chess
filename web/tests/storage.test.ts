@@ -45,8 +45,9 @@ const game: SavedGame = {
 };
 
 describe('settings', () => {
-  it('uses defaults with the detected language when nothing is stored', () => {
-    expect(loadSettings('en')).toEqual({ ...DEFAULT_SETTINGS, lang: 'en' });
+  it('starts in English when nothing is stored', () => {
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+    expect(loadSettings().lang).toBe('en');
   });
   it('round-trips', () => {
     const s = { ...DEFAULT_SETTINGS, theme: 'dark' as const, board: 'blue' as const, sound: false };

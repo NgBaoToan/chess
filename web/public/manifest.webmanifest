@@ -1,6 +1,6 @@
 {
-  "name": "Cờ Vua",
-  "short_name": "Cờ Vua",
+  "name": "Chess",
+  "short_name": "Chess",
   "description": "Play chess against a Rust engine compiled to WebAssembly. Works offline.",
   "start_url": "./",
   "scope": "./",

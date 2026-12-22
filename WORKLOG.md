@@ -162,7 +162,12 @@ Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
 - **Chưa có:** đổi hoặc đặt lại mật khẩu, xóa tài khoản, giới hạn số tài khoản tạo mới.
 - **Biên dịch:** SQLite cần trình biên dịch C (`gcc` với toolchain GNU, Build Tools với MSVC).
 
-## 13. Hướng phát triển tiếp
+## 13. Xem lại ván (22/12/2026)
+
+- Bỏ thanh đánh giá cạnh bàn cờ. Khi ván kết thúc, hoặc khi mở ván từ mục Tài khoản, phần **Xem lại ván** tự mở và phân tích.
+- Thanh tỉ lệ thắng và biểu đồ dùng chung một công thức (`winChance`), nên luôn khớp nhau ở nước đang xem.
+
+## 14. Hướng phát triển tiếp
 
 - Tìm kiếm đa luồng trong trình duyệt (cần header cross-origin isolation).
 - Đánh giá NNUE huấn luyện từ tự chơi.

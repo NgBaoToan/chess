@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STRINGS, detectLang, setLang, t } from '../src/i18n';
+import { STRINGS, setLang, t } from '../src/i18n';
 
 function keys(o: object, prefix = ''): string[] {
   return Object.entries(o).flatMap(([k, v]) =>
@@ -20,9 +20,5 @@ describe('i18n', () => {
     expect(t('reviewing', { move: '5. Nf3' })).toBe('Viewing 5. Nf3');
     setLang('vi');
     expect(t('loadError', { e: 'x' })).toBe('Không mở được: x');
-  });
-  it('detects Vietnamese', () => {
-    expect(detectLang('vi-VN')).toBe('vi');
-    expect(detectLang('en-US')).toBe('en');
   });
 });
