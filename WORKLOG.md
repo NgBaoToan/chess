@@ -104,7 +104,7 @@ axum 0.8 + tokio: `/healthz`, `/api/version`, `POST /api/bestmove` (giới hạn
 | `cargo test --workspace --release` | 59 test đều qua (perft, chiến thuật, SEE, PGN, API…) |
 | `cargo clippy --workspace --all-targets -- -D warnings` | sạch |
 | `cargo fmt --check` | sạch |
-| `npx vitest run` (web) | 39 test đều qua, gồm test dùng WASM thật |
+| `npx vitest run` (web) | 45 test đều qua, gồm test dùng WASM thật |
 | `npx tsc --noEmit`, `npm run build` | sạch |
 | Thử tay trong trình duyệt | nước đi click/kéo-thả, phong cấp, hoà thiếu quân, nhập PGN (ván Opera, Immortal), xem lại ván, gợi ý, chơi quân đen có đồng hồ 3+2, hết giờ, tự khôi phục sau tải lại, chủ đề tối, tiếng Việt, khổ điện thoại |
 | chess-server chạy thật | `/healthz` OK, `/api/bestmove` trả Nc6, web chạy dưới CSP không lỗi console |
@@ -139,7 +139,20 @@ Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
 1. Xem thử: `cd web && npm install && npm run wasm && npm run dev`.
 2. Chơi bản online tại <https://ngbaotoan.github.io/chess/>.
 
-## 11. Hướng phát triển tiếp
+## 11. Đợt cải thiện UX/UI (22/12/2026)
+
+- **Bố cục:** bàn cờ và bảng bên thành một khối, cao bằng nhau, vừa khung nhìn trên máy tính. Điện thoại có
+  thanh thao tác cố định ở đáy, biên bản thành dải ngang; có bố cục riêng khi xoay ngang.
+- **Phân tích ván** (`web/src/review.ts`): chấm mọi thế cờ (150 ms), tìm lại 900 ms ở chỗ thế trận tụt mạnh, vẽ biểu đồ,
+  đánh dấu `?!` `?` `??` và nêu nước tốt hơn. Đây là tìm kiếm ngắn nên kết quả có thể xê dịch giữa các lần chạy.
+- **Công bằng khi chơi với máy:** nước tốt nhất được ẩn tới khi người chơi bấm hiện.
+- **Bàn phím và trình đọc màn hình:** chơi được bằng phím mũi tên + Enter, ô cờ có tên đầy đủ, nước đi được đọc lên.
+- **Hộp thoại:** chọn thời gian bằng ô bấm, xác nhận xin thua/hòa trong app, nút Đấu lại, bấm ra ngoài để đóng.
+- **Cảm ứng:** quân đang kéo được phóng to và nhấc lên khỏi ngón tay.
+- **Lỗi đã sửa:** bấm Esc sau khi từng bấm "Bắt đầu" làm mất ván đang chơi; Enter trong ô FEN lại thành "Hủy"; bấm N để
+  phong Mã mở hộp "Ván mới"; giao diện tối nháy sáng lúc tải.
+
+## 12. Hướng phát triển tiếp
 
 - Tìm kiếm đa luồng trong trình duyệt (cần header cross-origin isolation).
 - Đánh giá NNUE huấn luyện từ tự chơi.

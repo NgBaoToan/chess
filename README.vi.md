@@ -22,7 +22,7 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 </div>
 
 <p align="center">
-  <img src="docs/images/light-vi.jpg" alt="Ván đấu với máy, có mũi tên gợi ý và phân tích trực tiếp" width="68%">
+  <img src="docs/images/light-vi.jpg" alt="Ván đấu với máy, có mũi tên gợi ý và thanh đánh giá" width="68%">
   <img src="docs/images/mobile-vi.jpg" alt="Giao diện điện thoại, cầm quân Đen" width="24%">
 </p>
 
@@ -40,14 +40,14 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 | **Chế độ chơi** | Đấu với máy (10 cấp độ), hai người trên một thiết bị, hoặc xem máy đấu với máy |
 | **Luật cờ** | Nhập thành, bắt tốt qua đường, phong cấp, hết nước đi, lặp lại ba lần, luật 50 nước, không đủ quân chiếu hết |
 | **Đồng hồ** | Bảy mức thời gian từ 1+0 đến 30+0, một số mức có cộng giờ, hoặc không giới hạn |
-| **Phân tích** | Thanh đánh giá, biến tốt nhất cập nhật trực tiếp, mũi tên gợi ý, khoảng 90 khai cuộc có tên (mã ECO) |
-| **Xem lại ván** | Bấm vào nước bất kỳ để xem lại; dùng chuột phải để vẽ mũi tên và khoanh ô |
+| **Phân tích** | Thanh đánh giá, biến tốt nhất cập nhật trực tiếp (ẩn khi đang đấu với máy, bấm để hiện), mũi tên gợi ý, khoảng 90 khai cuộc có tên (mã ECO) |
+| **Xem lại ván** | Phân tích ván đã xong: biểu đồ thế trận, đánh dấu nước chưa chính xác, sai lầm và sai lầm nặng kèm nước tốt hơn; bấm vào nước bất kỳ để xem lại; dùng chuột phải để vẽ mũi tên và khoanh ô |
 | **Nhập / xuất** | PGN và FEN, cả hai chiều |
-| **Giao diện** | Kéo-thả hoặc bấm để đi, nền sáng và tối, bốn màu bàn cờ, âm thanh, bố cục cho điện thoại |
+| **Giao diện** | Kéo-thả, bấm để đi hoặc chơi hoàn toàn bằng bàn phím, nền sáng và tối, bốn màu bàn cờ, âm thanh, bố cục cho điện thoại |
 | **Tiện ích** | Tiếng Việt và tiếng Anh, tự động lưu ván, cài được như ứng dụng (PWA), chơi ngoại tuyến |
 
 <p align="center">
-  <img src="docs/images/dark-vi.jpg" alt="Nền tối, xem lại Ván cờ bất tử: engine đã thấy chiếu hết sau 2 nước" width="72%">
+  <img src="docs/images/dark-vi.jpg" alt="Nền tối, xem lại Ván cờ bất tử với biểu đồ thế trận và các sai lầm được đánh dấu" width="72%">
 </p>
 
 <details>
@@ -61,6 +61,7 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 | <kbd>F</kbd> | Lật bàn cờ |
 | <kbd>N</kbd> | Ván mới |
 | <kbd>Ctrl</kbd> + <kbd>Z</kbd> | Đi lại |
+| <kbd>Tab</kbd> tới bàn cờ, phím mũi tên, <kbd>Enter</kbd> | Chọn quân và ô đến |
 
 </details>
 

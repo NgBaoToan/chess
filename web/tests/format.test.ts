@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fenBalance, formatClock, formatNodes, formatScore, material, moveRows, onlyKing, whiteShare } from '../src/format';
+import { fenBalance, formatClock, formatNodes, formatScore, formatScoreShort, material, moveRows, onlyKing, whiteShare } from '../src/format';
 import type { HistoryEntry } from '../src/types';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -13,6 +13,14 @@ describe('formatScore', () => {
   it('formats mates', () => {
     expect(formatScore(0, 3)).toBe('#3');
     expect(formatScore(0, -2)).toBe('#-2');
+  });
+});
+
+describe('formatScoreShort', () => {
+  it('fits the evaluation bar', () => {
+    expect(formatScoreShort(-126, null)).toBe('1.3');
+    expect(formatScoreShort(1240, null)).toBe('12');
+    expect(formatScoreShort(0, -2)).toBe('#2');
   });
 });
 
