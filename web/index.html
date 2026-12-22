@@ -10,7 +10,33 @@
     <title>Cờ Vua</title>
   </head>
   <body>
-    <div class="app">
+    <section class="auth" id="auth" aria-labelledby="auth-title" hidden>
+      <form class="auth-card" id="form-auth" novalidate>
+        <div class="brand">
+          <img src="/icon.svg" alt="" width="40" height="40" />
+          <h1 data-i18n="appName"></h1>
+          <button class="link" type="button" id="auth-lang"></button>
+        </div>
+        <h2 id="auth-title"></h2>
+        <p class="note" data-i18n="authNote"></p>
+        <div class="field">
+          <label for="auth-user" data-i18n="username"></label>
+          <input type="text" id="auth-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24" aria-describedby="auth-user-hint auth-error" />
+          <small class="note" id="auth-user-hint" data-i18n="usernameHint"></small>
+        </div>
+        <div class="field">
+          <label for="auth-pass" data-i18n="password"></label>
+          <input type="password" id="auth-pass" name="password" aria-describedby="auth-pass-hint auth-error" />
+          <small class="note" id="auth-pass-hint" data-i18n="passwordHint"></small>
+        </div>
+        <label class="check"><input type="checkbox" id="auth-show" /><span data-i18n="showPassword"></span></label>
+        <p class="error" id="auth-error" role="alert"></p>
+        <button class="btn primary" type="submit" id="auth-submit"></button>
+        <button class="link" type="button" id="auth-switch"></button>
+      </form>
+    </section>
+
+    <div class="app" id="app" hidden>
       <header class="topbar">
         <div class="brand">
           <img src="/icon.svg" alt="" width="32" height="32" />
@@ -22,6 +48,7 @@
         <nav class="top-actions">
           <button id="btn-new" class="btn primary" type="button" data-i18n-title="newGame" data-key="N"><span data-icon="plus"></span><span data-i18n="newGame"></span></button>
           <button id="btn-io" class="btn" type="button" data-i18n-title="importExport"><span data-icon="file"></span><span data-i18n="importExport"></span></button>
+          <button id="btn-account" class="btn" type="button" data-i18n-title="account" hidden><span data-icon="user"></span><span class="account-name" id="account-name"></span></button>
           <button id="btn-settings" class="btn icon-only" type="button" data-i18n-title="settings"><span data-icon="gear"></span></button>
         </nav>
       </header>
@@ -203,6 +230,18 @@
           <button class="btn primary" value="rematch" type="submit"><span data-icon="again"></span><span data-i18n="rematch"></span></button>
           <button class="btn" value="review" type="submit"><span data-icon="chart"></span><span data-i18n="analyse"></span></button>
           <button class="btn" value="new" type="submit"><span data-icon="plus"></span><span data-i18n="newGame"></span></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="dlg-account" class="dialog" aria-labelledby="account-title">
+      <form method="dialog">
+        <h2 id="account-title"></h2>
+        <h3 data-i18n="finishedGames"></h3>
+        <div class="game-list" id="game-list"></div>
+        <div class="dialog-actions">
+          <button class="btn danger" type="button" id="btn-signout" data-i18n="signOut"></button>
+          <button class="btn primary" value="close" type="submit" data-i18n="close"></button>
         </div>
       </form>
     </dialog>

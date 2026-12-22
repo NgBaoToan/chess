@@ -28,8 +28,9 @@ Runs entirely in your browser through WebAssembly, as a UCI engine, or behind an
 
 ## Highlights
 
+- **Accounts when you host it.** The server requires sign-up and keeps settings and games in SQLite, in sync across devices.
 - **One engine, three targets.** The same Rust crate powers the browser app, the UCI binary and the web server.
-- **No server required to play.** The search runs in a Web Worker on your device, and the app works offline once loaded.
+- **No server required to play.** On a static host such as GitHub Pages there are no accounts. The search runs in a Web Worker on your device, and the app works offline once loaded.
 - **Safe and small.** The engine crate has no dependencies and forbids `unsafe`; the WASM file is about 85 KB gzipped.
 - **Tested.** Move generation matches the standard perft counts, and the front-end tests run against the real WASM build.
 
@@ -44,7 +45,7 @@ Runs entirely in your browser through WebAssembly, as a UCI engine, or behind an
 | **Review** | Analyse a finished game: evaluation graph, marked inaccuracies, mistakes and blunders, and the better move; click any move to revisit it; draw your own arrows and circles with the right mouse button |
 | **Import / export** | PGN and FEN, both ways |
 | **Interface** | Drag-and-drop, click-to-move or full keyboard play, light and dark themes, four board colours, sounds, phone layout |
-| **Convenience** | English and Vietnamese, automatic saving, installable as an app (PWA), offline play |
+| **Convenience** | English and Vietnamese, automatic saving, accounts with game history (on `chess-server`), installable as an app (PWA), offline play |
 
 <p align="center">
   <img src="docs/images/dark-en.jpg" alt="Dark theme, reviewing the Immortal Game with its evaluation graph and marked mistakes" width="72%">
@@ -73,7 +74,7 @@ Runs entirely in your browser through WebAssembly, as a UCI engine, or behind an
 git clone https://github.com/NgBaoToan/chess.git
 cd chess
 docker build -t chess .
-docker run --rm -p 8080:8080 chess
+docker run --rm -p 8080:8080 -v chess-data:/data chess
 ```
 
 Open <http://localhost:8080>.
@@ -91,7 +92,8 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:5173>. `npm run dev` compiles the engine to WebAssembly first.
+Open <http://localhost:5173>. `npm run dev` compiles the engine to WebAssembly first. To work on accounts,
+also run `cargo run -p chess-server`; the dev server passes `/api` on to it.
 
 <details>
 <summary><b>Production build and Rust server</b></summary>
@@ -108,6 +110,7 @@ The server listens on <http://127.0.0.1:8080> and reads these environment variab
 | `HOST` | `127.0.0.1` | Address to listen on |
 | `PORT` | `8080` | Port |
 | `DIST_DIR` | `web/dist` | Folder with the built web app |
+| `DATABASE_PATH` | `data/chess.db` | SQLite file with accounts and games; created if missing |
 | `ENGINE_CONCURRENCY` | CPU count | Number of searches allowed at once |
 
 </details>
@@ -147,7 +150,7 @@ flowchart LR
 | [`crates/chess-core`](crates/chess-core) | Rules, notation, openings, search and evaluation | Rust, no dependencies |
 | [`crates/chess-wasm`](crates/chess-wasm) | Browser bindings | wasm-bindgen |
 | [`crates/chess-uci`](crates/chess-uci) | Command-line UCI engine | Rust |
-| [`crates/chess-server`](crates/chess-server) | Static hosting and best-move API | axum, tokio |
+| [`crates/chess-server`](crates/chess-server) | Static hosting, accounts and best-move API | axum, tokio, SQLite |
 | [`web`](web) | User interface | TypeScript, Vite, no UI framework |
 
 The rules exist only in Rust. The interface asks the WASM module for legal moves, notation and game
@@ -208,6 +211,19 @@ curl -X POST http://127.0.0.1:8080/api/bestmove \
 The response includes `bestmove`, `san`, `score_cp`, `mate` and `depth`. The server answers `503` when all
 engine slots are busy. `GET /healthz` is available for health checks.
 
+### Accounts
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/auth/register`, `/login`, `/logout` | Take `username` and `password` as JSON; the session is an `HttpOnly` cookie valid for 30 days |
+| `GET /api/auth/me` | The signed-in user, or `null` |
+| `GET`, `PUT /api/state` | Settings and the unfinished game |
+| `GET /api/games`, `PUT /api/games/{id}` | Finished games; the server replays each one before storing it and keeps the latest 1000 |
+
+Passwords are hashed with Argon2id, and only a hash of each session token is stored. After 10 wrong passwords, sign-in
+for that name pauses for 10 minutes. No email address is collected, so a forgotten password cannot be reset.
+Put the server behind HTTPS: the cookie is marked `Secure` when the proxy sends `X-Forwarded-Proto: https`.
+
 ## Development
 
 ```sh
@@ -226,9 +242,9 @@ GitHub Actions runs the same checks on every push to `main`, then builds the Doc
 
 | Target | How |
 |---|---|
-| **GitHub Pages** | Every push to `main` publishes the app. In a fork, first choose *Settings → Pages → Source: GitHub Actions* |
-| **Render** | Create a Blueprint from [`render.yaml`](render.yaml) |
-| **Any container host** | Use the [`Dockerfile`](Dockerfile); the container listens on port 8080 |
+| **GitHub Pages** | Every push to `main` publishes the app, without accounts. In a fork, first choose *Settings → Pages → Source: GitHub Actions* |
+| **Render** | Create a Blueprint from [`render.yaml`](render.yaml). The free plan loses accounts on every restart; see the note in the file |
+| **Any container host** | Use the [`Dockerfile`](Dockerfile); the container listens on port 8080. Mount a volume at `/data` to keep accounts |
 | **GitHub Releases** | Push a tag such as `v2.0.0` to build binaries for Linux, Windows and macOS, plus the web app |
 
 ## Roadmap

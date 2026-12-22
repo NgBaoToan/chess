@@ -1,20 +1,25 @@
-//! HTTP layer: static hosting of the web app plus a small JSON engine API.
+//! HTTP layer: static hosting of the web app, user accounts and a small JSON engine API.
 //!
 //! * `GET  /healthz`       → `ok`
 //! * `GET  /api/version`   → engine name and version
 //! * `POST /api/bestmove`  → best move for a position (bounded time, bounded concurrency)
+//! * `/api/auth/*`, `/api/state`, `/api/games` → accounts, see [`accounts`]
 //! * everything else       → files from the built web app (`web/dist`), with an
 //!   `index.html` fallback.
+
+pub mod accounts;
+pub mod db;
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use chess_core::search::{Limits, mate_in};
 use chess_core::skill::{choose_move, level};
 use chess_core::{Game, START_FEN, Searcher, to_san};
+use db::Db;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,11 +34,20 @@ pub const MAX_MOVES: usize = 1_000;
 #[derive(Clone)]
 pub struct AppState {
     permits: Arc<Semaphore>,
+    db: Db,
+    /// Password hashing is deliberately expensive: this many at once, the rest wait.
+    hashing: Arc<Semaphore>,
+    throttle: Arc<accounts::Throttle>,
 }
 
 impl AppState {
-    pub fn new(concurrency: usize) -> AppState {
-        AppState { permits: Arc::new(Semaphore::new(concurrency.max(1))) }
+    pub fn new(concurrency: usize, db: Db) -> AppState {
+        AppState {
+            permits: Arc::new(Semaphore::new(concurrency.max(1))),
+            db,
+            hashing: Arc::new(Semaphore::new(2)),
+            throttle: Arc::default(),
+        }
     }
 }
 
@@ -161,9 +175,16 @@ async fn version() -> Json<serde_json::Value> {
 /// else, plus a strict set of security headers.
 async fn headers(req: Request, next: Next) -> Response {
     let immutable = req.uri().path().starts_with("/assets/");
+    let api = req.uri().path().starts_with("/api/");
     let mut res = next.run(req).await;
     let h = res.headers_mut();
-    let cache = if immutable { "public, max-age=31536000, immutable" } else { "no-cache" };
+    let cache = if immutable {
+        "public, max-age=31536000, immutable"
+    } else if api {
+        "no-store"
+    } else {
+        "no-cache"
+    };
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
@@ -186,6 +207,11 @@ pub fn router(state: AppState, dist: PathBuf) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/api/version", get(version))
         .route("/api/bestmove", post(bestmove))
+        .merge(accounts::routes())
+        .route(
+            "/api/{*rest}",
+            any(|| async { (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": "not-found" }))) }),
+        )
         .fallback_service(static_files)
         .layer(middleware::from_fn(headers))
         .layer(CompressionLayer::new())

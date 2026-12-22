@@ -25,6 +25,12 @@ Toolchain mặc định của Rust trên Windows (`msvc`) cần trình liên k�
 rustup default stable-x86_64-pc-windows-gnu
 ```
 
+Riêng `chess-server` có SQLite viết bằng C nên cần thêm `gcc` (MinGW-w64) trong PATH, ví dụ:
+
+```powershell
+winget install --id BrechtSanders.WinLibs.POSIX.UCRT -e
+```
+
 Phần WebAssembly không cần trình liên kết nào nên không bị ảnh hưởng.
 
 ### Tùy chọn: thu nhỏ tệp WASM

@@ -2,8 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   clearGame,
+  clearUserData,
   loadGame,
+  loadLastSetup,
   loadSettings,
+  mergeState,
+  newId,
   sanitizeSavedGame,
   sanitizeSettings,
   sanitizeSetup,
@@ -31,6 +35,7 @@ beforeEach(() => {
 
 const game: SavedGame = {
   version: 1,
+  id: '0123456789abcdef',
   setup: { mode: 'ai', human: 'b', level: 7, time: { base: 180, inc: 2 }, startFen: '', book: true },
   moves: ['e2e4', 'e7e5', 'g1f3'],
   clocks: [170_000, 175_500],
@@ -85,5 +90,34 @@ describe('saved game', () => {
     const g = sanitizeSavedGame({ ...game, clocks: [1, -1], forcedOutcome: { code: 'resign', winner: 'white', result: '0-1' } });
     expect(g?.clocks).toBeNull();
     expect(g?.forcedOutcome).toEqual({ code: 'resign', winner: 'white', result: '1-0' });
+  });
+});
+
+describe('account data', () => {
+  it('gives old saves an id', () => {
+    const { id: _, ...old } = game;
+    expect(sanitizeSavedGame(old)?.id).toMatch(/^[0-9a-f]{32}$/);
+    expect(newId()).not.toBe(newId());
+  });
+  it('keeps whichever game is newer', () => {
+    saveGame({ ...game, savedAt: 100 });
+    mergeState({ game: { ...game, moves: [], savedAt: 50 } });
+    expect(loadGame()?.moves).toHaveLength(3);
+    mergeState({ game: { ...game, moves: [], savedAt: 150 } });
+    expect(loadGame()?.moves).toHaveLength(0);
+  });
+  it('ignores malformed state', () => {
+    saveGame(game);
+    mergeState(null);
+    mergeState({ game: { version: 9 }, settings: 'x' });
+    expect(loadGame()).toEqual(game);
+  });
+  it('clears games but not settings', () => {
+    saveGame(game);
+    saveSettings({ ...DEFAULT_SETTINGS, lang: 'en' });
+    clearUserData();
+    expect(loadGame()).toBeNull();
+    expect(loadLastSetup().level).toBe(4);
+    expect(loadSettings('vi').lang).toBe('en');
   });
 });
