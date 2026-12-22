@@ -2,6 +2,9 @@ services:
   - type: web
     name: chess
     runtime: docker
+    # The free plan has no persistent disk: accounts and games are lost on every deploy or
+    # restart. To keep them, use a paid plan and add:
+    #   disk: { name: data, mountPath: /data, sizeGB: 1 }
     plan: free
     healthCheckPath: /healthz
     envVars:

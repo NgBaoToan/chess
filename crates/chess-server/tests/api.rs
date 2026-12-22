@@ -1,5 +1,6 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use chess_server::db::Db;
 use chess_server::{AppState, BestMoveResponse, router};
 use http_body_util::BodyExt;
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ fn create_dist() -> PathBuf {
 }
 
 async fn call(req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, String) {
-    let app = router(AppState::new(2), dist());
+    let app = router(AppState::new(2, Db::in_memory().unwrap()), dist());
     let res = app.oneshot(req).await.unwrap();
     let status = res.status();
     let headers = res.headers().clone();

@@ -152,7 +152,17 @@ Hướng dẫn cài đặt chi tiết: [docs/SETUP.vi.md](docs/SETUP.vi.md).
 - **Lỗi đã sửa:** bấm Esc sau khi từng bấm "Bắt đầu" làm mất ván đang chơi; Enter trong ô FEN lại thành "Hủy"; bấm N để
   phong Mã mở hộp "Ván mới"; giao diện tối nháy sáng lúc tải.
 
-## 12. Hướng phát triển tiếp
+## 12. Tài khoản và cơ sở dữ liệu (22/12/2026)
+
+- **Máy chủ:** `db.rs` (SQLite nhúng, có đánh số phiên bản cấu trúc bảng) và `accounts.rs` (đăng ký, đăng nhập, đồng bộ, lịch sử ván).
+- **Bảo mật:** Argon2id, cookie `HttpOnly` + `SameSite=Lax`, chỉ lưu bản băm của mã phiên, giới hạn đoán mật khẩu, không để
+  service worker lưu `/api/`.
+- **Web:** qua `chess-server` thì phải đăng nhập mới chơi được; trên trang tĩnh (GitHub Pages) vẫn chơi như cũ, không có tài khoản.
+- **Mất mạng:** người đã đăng nhập vẫn chơi tiếp; ván xong được giữ lại và gửi lên khi có mạng. Ván dở mới hơn được ưu tiên.
+- **Chưa có:** đổi hoặc đặt lại mật khẩu, xóa tài khoản, giới hạn số tài khoản tạo mới.
+- **Biên dịch:** SQLite cần trình biên dịch C (`gcc` với toolchain GNU, Build Tools với MSVC).
+
+## 13. Hướng phát triển tiếp
 
 - Tìm kiếm đa luồng trong trình duyệt (cần header cross-origin isolation).
 - Đánh giá NNUE huấn luyện từ tự chơi.

@@ -1,7 +1,7 @@
 // Service worker: makes the app installable and playable offline.
 // Navigations are network-first (to pick up new releases); hashed build assets
 // (JS, CSS, WASM) are cache-first because their names change on every build.
-const CACHE = 'chess-v4';
+const CACHE = 'chess-v5';
 const scope = self.registration.scope;
 const CORE = ['./', './index.html', './icon.svg', './manifest.webmanifest'].map((p) => new URL(p, scope).href);
 
@@ -33,6 +33,8 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  // Account data is private and always changing: never cache it.
+  if (req.url.startsWith(new URL('./api/', scope).href)) return;
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)

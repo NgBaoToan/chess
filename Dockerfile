@@ -26,7 +26,10 @@ WORKDIR /app
 COPY --from=rust /src/target/release/chess-server /app/chess-server
 COPY --from=rust /src/target/release/chess /app/chess
 COPY --from=web /src/web/dist /app/web/dist
-ENV HOST=0.0.0.0 PORT=8080 DIST_DIR=/app/web/dist
+# Accounts and games live in /data: mount a volume there to keep them.
+RUN install -d -o 10001 -g 10001 /data
+ENV HOST=0.0.0.0 PORT=8080 DIST_DIR=/app/web/dist DATABASE_PATH=/data/chess.db
+VOLUME /data
 EXPOSE 8080
 USER 10001:10001
 CMD ["/app/chess-server"]

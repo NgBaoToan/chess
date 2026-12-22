@@ -14,6 +14,7 @@ const P: Record<string, string> = {
   half: '<text x="12" y="19" text-anchor="middle" font-size="20" font-weight="600" stroke="none" fill="currentColor" font-family="sans-serif">½</text>',
   again: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>',
   chart: '<path d="M4 19h16M4 15l5-5 4 3 7-8"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   flag: '<path d="M4 22V4M4 4h12l-2 4 2 4H4"/>',
 };
 

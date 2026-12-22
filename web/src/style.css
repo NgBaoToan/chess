@@ -1242,6 +1242,99 @@ kbd {
 
 /* ------------------------------------------------------------------ responsive */
 
+/* ------------------------------------------------------------------ accounts */
+
+.auth {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 20px;
+}
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(400px, 100%);
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.auth-card h2 {
+  margin: 6px 0 -8px;
+  font-size: 1.3rem;
+}
+.auth-card .brand .link {
+  margin-left: auto;
+  align-self: center;
+}
+.auth-card .btn {
+  min-height: 44px;
+}
+.auth-card input:is([type='text'], [type='password']) {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--control-border);
+  background: var(--panel-2);
+  /* 16px keeps iOS from zooming in on focus. */
+  font-size: 16px;
+}
+.auth-card small {
+  margin-top: 4px;
+}
+.auth-card .error {
+  margin: 0;
+}
+.auth-card > .link {
+  align-self: center;
+}
+.account-name {
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dialog h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.game-list {
+  max-height: min(360px, 50dvh);
+  overflow-y: auto;
+  border-block: 1px solid var(--border);
+}
+.game-list p {
+  margin: 12px 0;
+  color: var(--muted);
+}
+.game-row {
+  display: grid;
+  grid-template-columns: 4.5em 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 9px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.game-row:last-child {
+  border-bottom: 0;
+}
+.game-row:hover {
+  background: var(--panel-2);
+}
+.game-row:focus-visible {
+  outline-offset: -2px;
+}
+.game-row small {
+  color: var(--muted);
+}
+.game-row small:first-of-type {
+  grid-column: 2;
+}
+
 /* One column: board first, moves as a strip, actions within thumb reach. */
 @media (max-width: 639px), (max-width: 900px) and (min-height: 501px) {
   :root {
@@ -1328,7 +1421,9 @@ kbd {
     min-width: 44px;
     min-height: 44px;
   }
-  .top-actions .btn:not(.primary) span[data-i18n] {
+  .top-actions .btn:not(.primary) span[data-i18n],
+  .account-name,
+  .signed-in .top-actions .btn span[data-i18n] {
     display: none;
   }
   .nav-controls .btn {

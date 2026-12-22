@@ -28,8 +28,9 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 
 ## Điểm nổi bật
 
+- **Có tài khoản khi tự chạy máy chủ.** Máy chủ yêu cầu đăng ký, lưu cài đặt và ván cờ trong SQLite, đồng bộ giữa các thiết bị.
 - **Một engine, ba cách dùng.** Cùng một thư viện Rust chạy bản web, engine UCI và máy chủ.
-- **Chơi không cần máy chủ.** Engine chạy trong Web Worker ngay trên thiết bị; tải xong một lần là chơi được khi mất mạng.
+- **Chơi không cần máy chủ.** Trên trang tĩnh như GitHub Pages thì không có tài khoản. Engine chạy trong Web Worker ngay trên thiết bị; tải xong một lần là chơi được khi mất mạng.
 - **An toàn và gọn nhẹ.** Thư viện engine không phụ thuộc gói ngoài và cấm `unsafe`; tệp WASM chỉ khoảng 85 KB sau khi nén gzip.
 - **Được kiểm thử kỹ.** Bộ sinh nước đi khớp số liệu perft chuẩn, và test giao diện chạy trên chính bản WASM thật.
 
@@ -44,7 +45,7 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 | **Xem lại ván** | Phân tích ván đã xong: biểu đồ thế trận, đánh dấu nước chưa chính xác, sai lầm và sai lầm nặng kèm nước tốt hơn; bấm vào nước bất kỳ để xem lại; dùng chuột phải để vẽ mũi tên và khoanh ô |
 | **Nhập / xuất** | PGN và FEN, cả hai chiều |
 | **Giao diện** | Kéo-thả, bấm để đi hoặc chơi hoàn toàn bằng bàn phím, nền sáng và tối, bốn màu bàn cờ, âm thanh, bố cục cho điện thoại |
-| **Tiện ích** | Tiếng Việt và tiếng Anh, tự động lưu ván, cài được như ứng dụng (PWA), chơi ngoại tuyến |
+| **Tiện ích** | Tiếng Việt và tiếng Anh, tự động lưu ván, tài khoản kèm lịch sử ván (khi chạy `chess-server`), cài được như ứng dụng (PWA), chơi ngoại tuyến |
 
 <p align="center">
   <img src="docs/images/dark-vi.jpg" alt="Nền tối, xem lại Ván cờ bất tử với biểu đồ thế trận và các sai lầm được đánh dấu" width="72%">
@@ -73,7 +74,7 @@ Chạy trọn vẹn trong trình duyệt nhờ WebAssembly, dùng làm engine UC
 git clone https://github.com/NgBaoToan/chess.git
 cd chess
 docker build -t chess .
-docker run --rm -p 8080:8080 chess
+docker run --rm -p 8080:8080 -v chess-data:/data chess
 ```
 
 Mở <http://localhost:8080>.
@@ -92,6 +93,7 @@ npm run dev
 ```
 
 Mở <http://localhost:5173>. Lệnh `npm run dev` sẽ biên dịch engine sang WebAssembly trước.
+Để làm việc với phần tài khoản, chạy thêm `cargo run -p chess-server`; máy chủ dev sẽ chuyển tiếp `/api` sang đó.
 Nếu dùng Windows, xem thêm [hướng dẫn cài đặt chi tiết](docs/SETUP.vi.md).
 
 <details>
@@ -109,6 +111,7 @@ Máy chủ chạy tại <http://127.0.0.1:8080> và đọc các biến môi trư
 | `HOST` | `127.0.0.1` | Địa chỉ lắng nghe |
 | `PORT` | `8080` | Cổng |
 | `DIST_DIR` | `web/dist` | Thư mục chứa bản web đã build |
+| `DATABASE_PATH` | `data/chess.db` | Tệp SQLite chứa tài khoản và ván cờ; tự tạo nếu chưa có |
 | `ENGINE_CONCURRENCY` | số nhân CPU | Số lượt tính nước đi được chạy cùng lúc |
 
 </details>
@@ -148,7 +151,7 @@ flowchart LR
 | [`crates/chess-core`](crates/chess-core) | Luật cờ, ký hiệu, khai cuộc, tìm kiếm và đánh giá | Rust, không phụ thuộc gói ngoài |
 | [`crates/chess-wasm`](crates/chess-wasm) | Cầu nối cho trình duyệt | wasm-bindgen |
 | [`crates/chess-uci`](crates/chess-uci) | Engine UCI dòng lệnh | Rust |
-| [`crates/chess-server`](crates/chess-server) | Phục vụ web tĩnh và API tìm nước đi | axum, tokio |
+| [`crates/chess-server`](crates/chess-server) | Phục vụ web tĩnh, tài khoản và API tìm nước đi | axum, tokio, SQLite |
 | [`web`](web) | Giao diện người dùng | TypeScript, Vite, không dùng framework UI |
 
 Luật cờ chỉ nằm ở phần Rust. Giao diện hỏi mô-đun WASM về nước đi hợp lệ, ký hiệu và trạng thái ván cờ,
@@ -209,6 +212,19 @@ curl -X POST http://127.0.0.1:8080/api/bestmove \
 Kết quả gồm `bestmove`, `san`, `score_cp`, `mate` và `depth`. Máy chủ trả về `503` khi mọi lượt tính đều đang bận.
 Dùng `GET /healthz` để kiểm tra máy chủ còn hoạt động.
 
+### Tài khoản
+
+| Địa chỉ | Công dụng |
+|---|---|
+| `POST /api/auth/register`, `/login`, `/logout` | Nhận `username` và `password` dạng JSON; phiên đăng nhập là cookie `HttpOnly`, dùng được 30 ngày |
+| `GET /api/auth/me` | Người đang đăng nhập, hoặc `null` |
+| `GET`, `PUT /api/state` | Cài đặt và ván đang chơi dở |
+| `GET /api/games`, `PUT /api/games/{id}` | Ván đã xong; máy chủ đi lại từng nước để kiểm tra trước khi lưu, giữ 1000 ván mới nhất |
+
+Mật khẩu được băm bằng Argon2id, và chỉ bản băm của mã phiên được lưu. Sai mật khẩu 10 lần thì tên đó phải đợi 10 phút.
+Không thu thập email, nên quên mật khẩu thì không đặt lại được.
+Hãy đặt máy chủ sau HTTPS: cookie được đánh dấu `Secure` khi proxy gửi `X-Forwarded-Proto: https`.
+
 ## Phát triển
 
 ```sh
@@ -228,7 +244,7 @@ GitHub Actions chạy các bước kiểm tra này mỗi khi push lên `main`, s
 | Nơi chạy | Cách làm |
 |---|---|
 | **GitHub Pages** | Mỗi lần push lên `main` sẽ tự đăng bản mới. Nếu fork, trước hết chọn *Settings → Pages → Source: GitHub Actions* |
-| **Render** | Tạo Blueprint từ [`render.yaml`](render.yaml) |
+| **Render** | Tạo Blueprint từ [`render.yaml`](render.yaml). Gói miễn phí sẽ mất tài khoản mỗi lần khởi động lại; xem ghi chú trong tệp |
 | **Dịch vụ chạy container** | Dùng [`Dockerfile`](Dockerfile); container lắng nghe cổng 8080 |
 | **GitHub Releases** | Đẩy tag như `v2.0.0` để build bản chạy cho Linux, Windows, macOS và gói web |
 

@@ -1,6 +1,7 @@
 // Persistence of settings and the unfinished game (localStorage), with
 // validation so a corrupted or outdated entry can never break the app.
 
+import type { FinishedGame } from './account';
 import type { GameMode, Outcome } from './types';
 import type { Lang } from './i18n';
 
@@ -38,6 +39,8 @@ export interface GameSetup {
 
 export interface SavedGame {
   version: 1;
+  /** Identifies the game in the user's history. */
+  id: string;
   setup: GameSetup;
   moves: string[];
   /** Remaining clock times in ms [white, black], if timed. */
@@ -45,6 +48,7 @@ export interface SavedGame {
   /** Result decided outside the rules engine (resign, timeout, agreement). */
   forcedOutcome: Outcome | null;
   flipped: boolean;
+  /** When the moves or the result last changed; the newer copy wins when syncing. */
   savedAt: number;
 }
 
@@ -130,6 +134,11 @@ export function sanitizeSetup(raw: unknown): GameSetup {
   };
 }
 
+/** Random id; works without crypto.randomUUID, which plain-HTTP pages lack. */
+export function newId(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 const UCI_RE = /^[a-h][1-8][a-h][1-8][nbrq]?$/;
 
 /** Validates the shape of a saved game. Legality is checked later by replaying it. */
@@ -152,6 +161,7 @@ export function sanitizeSavedGame(raw: unknown): SavedGame | null {
   }
   return {
     version: 1,
+    id: typeof raw.id === 'string' && /^[a-zA-Z0-9-]{8,64}$/.test(raw.id) ? raw.id : newId(),
     setup: sanitizeSetup(raw.setup),
     moves: raw.moves as string[],
     clocks,
@@ -214,4 +224,57 @@ export function loadLastSetup(): GameSetup {
 
 export function saveLastSetup(setup: GameSetup): void {
   writeJson(LAST_SETUP_KEY, setup);
+}
+
+// ---------------------------------------------------------------- accounts
+
+const OWNER_KEY = 'rustchess.owner.v1';
+const OUTBOX_KEY = 'rustchess.outbox.v1';
+
+/** Whose data this browser holds: a user name, "" after signing out, null if accounts were never used here. */
+export function loadOwner(): string | null {
+  const v = readJson(OWNER_KEY);
+  return typeof v === 'string' ? v : null;
+}
+
+export function saveOwner(name: string): void {
+  writeJson(OWNER_KEY, name);
+}
+
+/** Finished games the server has not confirmed yet. */
+export function loadOutbox(): FinishedGame[] {
+  const v = readJson(OUTBOX_KEY);
+  return Array.isArray(v) ? v.filter((g): g is FinishedGame => isObj(g) && typeof g.id === 'string') : [];
+}
+
+export function saveOutbox(games: FinishedGame[]): void {
+  writeJson(OUTBOX_KEY, games.slice(-50));
+}
+
+/** Removes one user's games from a shared browser. Settings such as the language stay. */
+export function clearUserData(): void {
+  for (const key of [GAME_KEY, LAST_SETUP_KEY, OUTBOX_KEY]) {
+    try {
+      store()?.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/** What an account keeps on the server besides finished games. */
+export interface SyncedState {
+  settings: Settings;
+  setup: GameSetup;
+  game: SavedGame | null;
+}
+
+/** Brings this browser up to date with the account. A game that is newer here is kept. */
+export function mergeState(raw: unknown): void {
+  if (!isObj(raw)) return;
+  if (isObj(raw.settings)) saveSettings(sanitizeSettings(raw.settings));
+  if (isObj(raw.setup)) saveLastSetup(sanitizeSetup(raw.setup));
+  const remote = sanitizeSavedGame(raw.game);
+  const local = loadGame();
+  if (remote && (!local || remote.savedAt > local.savedAt)) saveGame(remote);
 }

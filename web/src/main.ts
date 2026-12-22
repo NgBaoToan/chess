@@ -2,6 +2,7 @@
 // the board view and the side panels together.
 
 import './style.css';
+import * as account from './account';
 import { BoardView, type Arrow } from './board';
 import { ChessClock } from './clock';
 import { CancelledError, EngineClient, buildGame, checkFen, engineVersion, loadRules, readState, ChessGame } from './engine';
@@ -15,15 +16,24 @@ import {
   DEFAULT_SETUP,
   TIME_CONTROLS,
   clearGame,
+  clearUserData,
   loadGame,
   loadLastSetup,
+  loadOutbox,
+  loadOwner,
   loadSettings,
+  mergeState,
+  newId,
+  sanitizeSavedGame,
   saveGame,
   saveLastSetup,
+  saveOutbox,
+  saveOwner,
   saveSettings,
   type BoardTheme,
   type GameSetup,
   type Settings,
+  type SyncedState,
   type TimeControl,
 } from './storage';
 import type { Color, GameState, Outcome, PieceKind, SearchInfo } from './types';
@@ -74,6 +84,17 @@ class App {
   review: Review | null = null;
   private reviewer: EngineClient | null = null;
   private scrolledTo = '';
+  /** Signed-in user, or null on hosts without accounts. */
+  user: string | null = null;
+  private gameId = newId();
+  private savedContent = '';
+  private savedAt = 0;
+  /** Set while leaving the page for good, so that cleared data is not written back. */
+  private closing = false;
+  private syncTimer = 0;
+  /** The account's copy has been read, so writing cannot lose a newer game from another device. */
+  private merged = false;
+  private sendingGames = false;
 
   board: BoardView;
   sounds = new Sounds();
@@ -98,15 +119,18 @@ class App {
     installPieceStyles();
     installIcons();
     this.applySettings();
-    await loadRules();
-    $('about').textContent = t('about', { v: engineVersion() });
+    const [host] = await Promise.all([account.probe(), loadRules()]);
     this.bindUi();
+    await this.enter(host);
+    $('about').textContent = t('about', { v: engineVersion() });
+    $('app').hidden = false;
 
     const saved = loadGame();
     let started = false;
     if (saved) {
       try {
-        this.startGame(saved.setup, saved.moves, saved.clocks, saved.forcedOutcome, saved.flipped);
+        this.savedAt = saved.savedAt;
+        this.startGame(saved.setup, saved.moves, saved.clocks, saved.forcedOutcome, saved.flipped, saved.id);
         started = true;
         if (saved.moves.length > 0 && !this.over) this.toast(t('restored'));
       } catch {
@@ -116,9 +140,238 @@ class App {
     if (!started) this.startGame({ ...loadLastSetup(), startFen: '' }, []);
 
     setInterval(() => this.tick(), 100);
-    window.addEventListener('pagehide', () => this.save());
+    window.addEventListener('pagehide', () => {
+      this.save();
+      if (this.syncTimer) void this.pushState(true);
+    });
+    window.addEventListener('online', () => {
+      this.sync();
+      void this.sendGames();
+    });
+    if (this.user) {
+      this.sync();
+      void this.sendGames();
+    }
     document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && this.save());
     this.registerServiceWorker();
+  }
+
+  // ------------------------------------------------------------- accounts
+
+  /** Hosts with accounts let nobody play before signing in. Without a network, the last user may go on. */
+  private async enter(host: account.Host): Promise<void> {
+    const owner = loadOwner();
+    let user: string;
+    if (host.kind === 'none' || (host.kind === 'offline' && owner === null)) return;
+    if (host.kind === 'signed-in') user = host.username;
+    else if (host.kind === 'offline' && owner) {
+      this.setUser(owner);
+      return;
+    } else user = await this.askSignIn(owner === null ? 'register' : 'login', host.kind === 'offline' ? 'network' : '');
+
+    // Another person's games must not end up in this account.
+    if (owner && owner !== user) clearUserData();
+    saveOwner(user);
+    try {
+      mergeState(await account.fetchState());
+      this.merged = true;
+    } catch {
+      /* Play on with the local copy; it syncs later. */
+    }
+    this.settings = loadSettings(this.settings.lang);
+    this.applySettings();
+    this.setUser(user);
+  }
+
+  private setUser(user: string): void {
+    this.user = user;
+    $('account-name').textContent = user;
+    $('btn-account').hidden = false;
+    document.documentElement.classList.add('signed-in');
+  }
+
+  private askSignIn(first: 'login' | 'register', error: string): Promise<string> {
+    let action = first;
+    const show = () => {
+      const creating = action === 'register';
+      $('auth-title').textContent = $('auth-submit').textContent = creating ? t('signUp') : t('signIn');
+      $('auth-switch').textContent = creating ? t('toSignIn') : t('toSignUp');
+      $('auth-lang').textContent = this.settings.lang === 'vi' ? 'English' : 'Tiếng Việt';
+      $('auth-user-hint').hidden = $('auth-pass-hint').hidden = !creating;
+      $('auth-error').textContent = error ? (s().authErrors[error] ?? s().authErrors.internal) : '';
+      pass.autocomplete = creating ? 'new-password' : 'current-password';
+    };
+    const name = $<HTMLInputElement>('auth-user');
+    const pass = $<HTMLInputElement>('auth-pass');
+    show();
+    $('auth').hidden = false;
+    name.focus();
+    $('auth-switch').onclick = () => {
+      action = action === 'login' ? 'register' : 'login';
+      error = '';
+      show();
+      name.focus();
+    };
+    $('auth-lang').onclick = () => {
+      this.updateSettings({ lang: this.settings.lang === 'vi' ? 'en' : 'vi' });
+      show();
+    };
+    $('auth-show').onchange = (e) => (pass.type = (e.target as HTMLInputElement).checked ? 'text' : 'password');
+    return new Promise((resolve) => {
+      $('form-auth').onsubmit = async (e) => {
+        e.preventDefault();
+        const button = $<HTMLButtonElement>('auth-submit');
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          const user = await account.signIn(action, name.value.trim(), pass.value);
+          pass.value = '';
+          $('auth').hidden = true;
+          resolve(user);
+        } catch (err) {
+          error = err instanceof account.ApiError ? err.code : 'internal';
+          show();
+          (error === 'bad-username' || error === 'username-taken' ? name : pass).focus();
+        } finally {
+          button.disabled = false;
+        }
+      };
+    });
+  }
+
+  /** Saves settings and the current game to the account shortly after they change. */
+  private sync(): void {
+    if (!this.user) return;
+    clearTimeout(this.syncTimer);
+    this.syncTimer = window.setTimeout(() => void this.pushState(), 800);
+  }
+
+  private async pushState(leaving = false): Promise<void> {
+    clearTimeout(this.syncTimer);
+    this.syncTimer = 0;
+    const state: SyncedState = { settings: this.settings, setup: loadLastSetup(), game: loadGame() };
+    try {
+      if (!this.merged) {
+        if (leaving) return;
+        const remote = sanitizeSavedGame(((await account.fetchState()) as Partial<SyncedState> | null)?.game);
+        if (remote && remote.savedAt > (state.game?.savedAt ?? 0)) state.game = remote;
+        this.merged = true;
+      }
+      await account.putState(state, leaving);
+    } catch (e) {
+      this.checkSession(e); // otherwise offline: the next change, or coming online, retries
+    }
+  }
+
+  /** The session ended elsewhere or expired: start over at the sign-in screen. */
+  private checkSession(e: unknown): void {
+    if (!(e instanceof account.ApiError) || e.status !== 401 || this.closing) return;
+    this.save();
+    this.closing = true;
+    location.reload();
+  }
+
+  private recordGame(): void {
+    const { mode, human, level, startFen } = this.setup;
+    if (!this.user || mode === 'watch' || this.moves.length === 0) return;
+    const { code, result } = this.outcome;
+    saveOutbox([...loadOutbox(), { id: this.gameId, mode, human, level, start_fen: startFen, moves: [...this.moves], code, result }]);
+    void this.sendGames();
+  }
+
+  private async sendGames(): Promise<void> {
+    if (!this.user || this.sendingGames) return;
+    this.sendingGames = true;
+    try {
+      for (let g = loadOutbox()[0]; g; g = loadOutbox()[0]) {
+        try {
+          await account.putGame(g);
+        } catch (e) {
+          // Keep it for later, unless the server will never accept it.
+          if (!(e instanceof account.ApiError) || ![400, 413, 422].includes(e.status)) {
+            this.checkSession(e);
+            return;
+          }
+        }
+        const sent = g.id;
+        saveOutbox(loadOutbox().filter((x) => x.id !== sent));
+      }
+    } finally {
+      this.sendingGames = false;
+    }
+  }
+
+  private async openAccount(): Promise<void> {
+    $('account-title').textContent = this.user;
+    const list = $('game-list');
+    const say = (text: string) => {
+      const p = document.createElement('p');
+      p.textContent = text;
+      list.replaceChildren(p);
+    };
+    say(t('loading'));
+    this.openDialog('dlg-account');
+    try {
+      await this.sendGames();
+      const games = await account.fetchGames();
+      if (games.length === 0) return say(t('noGames'));
+      list.replaceChildren(...games.map((g) => this.gameRow(g)));
+    } catch (e) {
+      this.checkSession(e);
+      say(s().authErrors.network);
+    }
+  }
+
+  private gameRow(g: account.SavedRecord): HTMLElement {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'game-row';
+    const won = (g.result === '1-0') === (g.human === 'w');
+    const result = g.result === '1/2-1/2' ? t('drawn') : g.mode === 'pvp' ? g.result : won ? t('won') : t('lost');
+    const cell = (tag: string, text: string) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      return el;
+    };
+    row.append(
+      cell('strong', result),
+      cell('span', g.mode === 'pvp' ? t('modePvp') : `${t('computer')} · ${t('level')} ${g.level}`),
+      cell('span', new Date(g.finished_at * 1000).toLocaleDateString(this.settings.lang)),
+      cell('small', `${s().outcome[g.code] ?? ''} · ${t('moveCount', { n: Math.ceil(g.moves.length / 2) })}`),
+    );
+    row.addEventListener('click', () => void this.openSaved(g));
+    return row;
+  }
+
+  private async openSaved(g: account.SavedRecord): Promise<void> {
+    $<HTMLDialogElement>('dlg-account').close();
+    const playing = !this.over && this.moves.length > 0;
+    if (playing && !(await this.confirm(t('openGame'), t('replaceNote'), t('load')))) return;
+    const forced: Outcome | null = ['resign', 'timeout', 'agreement'].includes(g.code)
+      ? {
+          code: g.code as Outcome['code'],
+          winner: g.result === '1-0' ? 'white' : g.result === '0-1' ? 'black' : null,
+          result: g.result as Outcome['result'],
+        }
+      : null;
+    const setup: GameSetup = { ...this.setup, mode: g.mode, human: g.human, level: g.level, time: { base: 0, inc: 0 }, startFen: g.start_fen };
+    this.startGame(setup, g.moves, null, forced, undefined, g.id);
+  }
+
+  private async leave(): Promise<void> {
+    $<HTMLDialogElement>('dlg-account').close();
+    try {
+      await this.sendGames();
+      await this.pushState();
+      await account.signOut();
+    } catch {
+      this.toast(s().authErrors.network);
+      return;
+    }
+    this.closing = true;
+    clearUserData();
+    saveOwner('');
+    location.reload();
   }
 
   private registerServiceWorker(): void {
@@ -144,12 +397,14 @@ class App {
     clocks: [number, number] | null = null,
     forced: Outcome | null = null,
     flipped?: boolean,
+    id = newId(),
   ): void {
     const startFen = setup.startFen.trim() || START_FEN;
     const game = buildGame(startFen, moves); // throws on illegal input
     this.player.cancel();
     this.analyst.cancel();
     this.player.reset();
+    this.gameId = id;
     this.clearReview();
     this.revealLine = false;
     this.game?.free();
@@ -222,6 +477,7 @@ class App {
       $<HTMLDialogElement>('dlg-confirm').close();
       if (!this.quietResult) {
         this.sounds.play('end');
+        this.recordGame();
         setTimeout(() => this.showResult(), 450);
       }
     }
@@ -373,6 +629,7 @@ class App {
       if (turnAfter(this.moves.length - n) !== (humanIsWhite ? 'w' : 'b')) return;
     }
     this.clearReview();
+    if (this.over) this.gameId = newId(); // playing on from a finished game makes a new one
     for (let i = 0; i < n; i++) {
       this.game.undo();
       this.moves.pop();
@@ -633,16 +890,25 @@ class App {
   }
 
   save(): void {
-    if (!this.live) return;
+    if (!this.live || this.closing) return;
     const c = this.clock;
+    const content = JSON.stringify([this.gameId, this.moves, this.forced]);
+    if (content !== this.savedContent) {
+      // The first save after loading keeps the stored game's time, or 0 for the empty
+      // board of a new browser, which must not win over a game kept in the account.
+      if (this.savedContent) this.savedAt = Date.now();
+      this.savedContent = content;
+      this.sync();
+    }
     saveGame({
       version: 1,
+      id: this.gameId,
       setup: this.setup,
       moves: this.moves,
       clocks: c ? [c.timeLeft(0), c.timeLeft(1)] : null,
       forcedOutcome: this.forced,
       flipped: this.flipped,
-      savedAt: Date.now(),
+      savedAt: this.savedAt,
     });
   }
 
@@ -898,6 +1164,7 @@ class App {
     const evalWasOn = this.settings.evalBar;
     this.settings = { ...this.settings, ...patch };
     saveSettings(this.settings);
+    this.sync();
     this.applySettings();
     if (evalWasOn !== this.settings.evalBar) {
       this.analysisFen = '';
@@ -932,6 +1199,8 @@ class App {
       dlg.addEventListener('click', (e) => onBackdrop && e.target === dlg && dlg.close());
     });
     $('btn-new').addEventListener('click', () => this.openNewGame());
+    $('btn-account').addEventListener('click', () => void this.openAccount());
+    $('btn-signout').addEventListener('click', () => void this.leave());
     $('btn-settings').addEventListener('click', () => this.openSettings());
     $('btn-io').addEventListener('click', () => this.openIo());
     $('btn-undo').addEventListener('click', () => this.takeBack());
@@ -980,7 +1249,7 @@ class App {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.applySettings());
 
     document.addEventListener('keydown', (e) => {
-      if (document.querySelector('dialog[open]') || this.board.picking) return;
+      if ($('app').hidden || document.querySelector('dialog[open]') || this.board.picking) return;
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowLeft') this.setView(this.viewPly - 1);
